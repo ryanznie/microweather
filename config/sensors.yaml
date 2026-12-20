@@ -1,32 +1,41 @@
-# Provisional x/y positions for the demo. Replace them with measured positions before physical runs.
-# offset_c is additive and remains zero until co-location calibration.
+# Coordinates below are for mock development. Measure positions before physical modeling.
 sensors:
   - sensor_id: S1
-    x_cm: 8
-    y_cm: 24
-    z_cm: 10
-    role: input
     sensor_type: dht11
-    model: Grove Temp&Humi Sensor v1.2 (GD) 101020739
     pin: D2
+    x_cm: 8.0
+    y_cm: 24.0
+    z_cm: 10.0
+    coordinates_confirmed: false
     offset_c: 0.0
+    role: input
+    conversion: {kind: celsius, confirmed: true, raw_unit: celsius, min_temperature_c: 0.0, max_temperature_c: 50.0}
   - sensor_id: S2
-    x_cm: 8
-    y_cm: 6
-    z_cm: 10
-    role: input
-    sensor_type: analog_ntc
-    model: Grove Temperature Sensor v1.3 (GD) 101020732
+    sensor_type: grove_analog_temperature
     pin: A0
+    x_cm: 8.0
+    y_cm: 6.0
+    z_cm: 10.0
+    coordinates_confirmed: false
     offset_c: 0.0
-    thermistor: null  # Confirm the board revision and divider before filling in coefficients.
-  - sensor_id: S3
-    x_cm: 32
-    y_cm: 24
-    z_cm: 10
     role: input
-    sensor_type: analog_ntc
-    model: Red analog temperature module
+    conversion:
+      kind: ntc_beta
+      confirmed: false
+      raw_unit: adc_count
+      adc_max: 1023
+      series_resistor_ohm: null
+      nominal_resistance_ohm: null
+      nominal_temperature_c: 25.0
+      beta_k: null
+      divider: null
+  - sensor_id: S3
+    sensor_type: keyes_analog_thermistor
     pin: A1
+    x_cm: 32.0
+    y_cm: 24.0
+    z_cm: 10.0
+    coordinates_confirmed: false
     offset_c: 0.0
-    thermistor: null  # Confirm the module and divider before filling in coefficients.
+    role: input
+    conversion: {kind: unconfigured, confirmed: false, raw_unit: adc_count, adc_max: 1023}

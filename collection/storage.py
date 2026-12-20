@@ -1,7 +1,7 @@
 """Append-only CSV storage using one elapsed clock per experiment.
 
-Offsets are additive corrections applied after conversion to Celsius. Raw values
-are stored in the original units and unavailable temperatures remain invalid.
+Offsets are additive corrections applied after unit conversion. Hardware raw
+values are preserved even when their conversion is missing or invalid.
 """
 
 from contextlib import contextmanager
@@ -13,22 +13,15 @@ import math
 from numbers import Real
 import os
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Mapping
 
-if os.name == "nt":
+if os.name == "nt":  # Windows has no fcntl; lock one byte of the lock file instead
     import msvcrt
 else:
     import fcntl
 
-from core.config import Sensor, load_sensors
-from core.contracts import (
-    EXPERIMENT_COLUMNS,
-    INTERVENTION_COLUMNS,
-    LEGACY_INTERVENTION_COLUMNS,
-    LEGACY_OBSERVATION_COLUMNS,
-    OBSERVATION_COLUMNS,
-)
+from core.config import Sensor, load_environment, load_hardware_config, load_sensors
+from core.contracts import EXPERIMENT_COLUMNS, INTERVENTION_COLUMNS, OBSERVATION_COLUMNS, SCHEMA_VERSION
 
 
 def _timestamp(value) -> int:
@@ -37,17 +30,8 @@ def _timestamp(value) -> int:
     return value
 
 
-def _is_finite_number(value):
-    if isinstance(value, bool) or not isinstance(value, Real):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
 def _finite(value, name):
-    if not _is_finite_number(value):
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number")
     return float(value)
 
@@ -65,13 +49,16 @@ def _utc_start_time(value=None):
 class ExperimentStore:
     """A directory of CSV tables; files can be shared by collector and dashboard.
 
-    A file lock serializes metadata and row appends between processes.
+    A short POSIX advisory lock serializes metadata/row appends between processes.
+    This targets the project's macOS/Linux environment. Do not edit the CSV files
+    manually while collection is running.
     """
 
-    def __init__(self, root, sensors: list[Sensor] | None = None):
+    def __init__(self, root, sensors: list[Sensor] | None = None, hardware=None):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.sensors = [sensor for sensor in (sensors if sensors is not None else load_sensors()) if sensor.enabled]
+        self.hardware = dict(hardware if hardware is not None else load_hardware_config())
         if not self.sensors or len({s.sensor_id for s in self.sensors}) != len(self.sensors):
             raise ValueError("At least one sensor and unique sensor IDs are required")
         self._schemas = {
@@ -83,40 +70,15 @@ class ExperimentStore:
             for name, columns in self._schemas.items():
                 path = self.root / name
                 if not path.exists() or path.stat().st_size == 0:
-                    with path.open("w", encoding="utf-8", newline="") as handle:
+                    with path.open("w", newline="") as handle:
                         csv.writer(handle).writerow(columns)
                 else:
-                    self._upgrade_schema(path, columns)
-
-    @staticmethod
-    def _upgrade_schema(path, columns):
-        with path.open(encoding="utf-8", newline="") as handle:
-            existing = next(csv.reader(handle), None)
-        if existing == columns:
-            return
-
-        legacy = {
-            "observations.csv": LEGACY_OBSERVATION_COLUMNS,
-            "interventions.csv": LEGACY_INTERVENTION_COLUMNS,
-        }
-        if path.name not in legacy or existing != legacy[path.name]:
-            raise ValueError(f"Unexpected CSV schema: {path}")
-        temporary = None
-        try:
-            with path.open(encoding="utf-8", newline="") as source, NamedTemporaryFile(
-                mode="w", encoding="utf-8", newline="", dir=path.parent, delete=False,
-            ) as target:
-                temporary = Path(target.name)
-                writer = csv.DictWriter(target, fieldnames=columns)
-                writer.writeheader()
-                for row in csv.DictReader(source):
-                    if "source_temp_c" in row:
-                        row["initial_source_temp_c"] = row.pop("source_temp_c")
-                    writer.writerow(row)
-            temporary.replace(path)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+                    with path.open(newline="") as handle:
+                        if next(csv.reader(handle), None) != columns:
+                            raise ValueError(
+                                f"Unexpected CSV schema: {path}. Existing files are unchanged; "
+                                "use a new output directory or copy them with python -m collection.migrate_csv."
+                            )
 
     @contextmanager
     def _locked(self):
@@ -136,11 +98,11 @@ class ExperimentStore:
                     fcntl.flock(lock, fcntl.LOCK_UN)
 
     def _read(self, name):
-        with (self.root / name).open(encoding="utf-8", newline="") as handle:
+        with (self.root / name).open(newline="") as handle:
             return list(csv.DictReader(handle))
 
     def _append(self, name, rows):
-        with (self.root / name).open("a", encoding="utf-8", newline="") as handle:
+        with (self.root / name).open("a", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=self._schemas[name])
             writer.writerows(rows)
             handle.flush()
@@ -187,14 +149,17 @@ class ExperimentStore:
         if "data_origin" in config and config["data_origin"] != data_origin:
             raise ValueError("Configuration provenance conflicts with data_origin")
         config["data_origin"] = data_origin
+        config["schema_version"] = SCHEMA_VERSION
+        config["hardware"] = self.hardware
         config["sensors"] = [asdict(s) for s in self.sensors]
-        config["raw_value_units"] = {
-            sensor.sensor_id: (
-                "adc_counts" if data_origin == "measured" and sensor.sensor_type == "analog_ntc" else "celsius"
-            )
-            for sensor in self.sensors
-        }
+        config["coordinates_confirmed"] = all(s.coordinates_confirmed for s in self.sensors)
+        config["pending_conversion_sensor_ids"] = [s.sensor_id for s in self.sensors if s.conversion.get("confirmed") is not True]
+        config.setdefault("environment", asdict(load_environment()))
         config.setdefault("initial_sources", [])
+        config.setdefault("sensors_colocated", False)
+        config.setdefault("elapsed_clock", "simulation" if data_origin == "mock" else "wall")
+        if data_origin == "mock":
+            config.setdefault("raw_value_note", "Mock Celsius readings do not invent hardware ADC values; raw_value may be missing")
         row = {
             "experiment_id": experiment_id,
             "start_time": _utc_start_time(start_time),
@@ -210,65 +175,80 @@ class ExperimentStore:
             self._append("experiments.csv", [row])
         return experiment_id
 
+    @staticmethod
+    def _reading(sensor, packet, origin):
+        """Return original raw value and corrected temperature without fallback guesses."""
+        explicitly_valid = True
+        raw = math.nan
+        has_raw = isinstance(packet, Mapping) and "raw_value" in packet
+        if isinstance(packet, Mapping):
+            explicitly_valid = packet.get("valid", True) is True
+            if has_raw:
+                raw = packet["raw_value"]
+                if isinstance(raw, (dict, list)):
+                    raw = json.dumps(raw, sort_keys=True)
+                value = math.nan
+                if explicitly_valid:
+                    from collection.conversion import convert_raw
+                    try:
+                        value = convert_raw(sensor, packet["raw_value"])
+                    except (ValueError, TypeError, OverflowError):
+                        value = math.nan
+            else:
+                value = packet.get("temperature_c")
+        else:
+            value = packet
+        # Legacy Celsius input remains useful for existing generic sensors and
+        # explicitly mock data. Unconfirmed physical analog sensors require raw
+        # data plus an actual confirmed conversion, even for temperature-only packets.
+        if not has_raw and origin == "measured" and sensor.conversion.get("confirmed") is not True:
+            value = math.nan
+        valid = explicitly_valid and isinstance(value, Real) and not isinstance(value, bool) and math.isfinite(value)
+        corrected = float(value) + sensor.offset_c if valid else math.nan
+        valid = bool(valid and -40.0 <= corrected <= 100.0)
+        return raw, corrected if valid else math.nan, valid
+
     def append_observations(self, experiment_id, timestamp_ms, readings: Mapping):
         timestamp_ms = _timestamp(timestamp_ms)
         if not isinstance(readings, Mapping):
-            raise ValueError("readings must map sensor IDs to Celsius temperatures or raw-value records")
+            raise ValueError("readings must map sensor IDs to temperatures")
         with self._locked():
             experiment = self._experiment(experiment_id)
             # Use original geometry/offsets even if config files changed mid-run.
-            config = json.loads(experiment["configuration"])
-            sensors = [Sensor(**row) for row in config["sensors"]]
+            configuration = json.loads(experiment["configuration"])
+            sensors = [Sensor(**row) for row in configuration["sensors"]]
             previous = [int(row["timestamp_ms"]) for row in self._read("observations.csv") if row["experiment_id"] == experiment_id]
             if previous and timestamp_ms <= max(previous):
                 raise ValueError("Observation timestamps must increase within an experiment")
             rows = []
             for sensor in sensors:
-                reading = readings.get(sensor.sensor_id)
-                temperature = reading
-                explicitly_valid = True
-                measured_analog = config["data_origin"] == "measured" and sensor.sensor_type == "analog_ntc"
-                raw_value = None if measured_analog else reading
-                if isinstance(reading, Mapping):
-                    explicitly_valid = reading.get("valid", True) is True
-                    temperature = reading.get("temperature_c")
-                    raw_value = reading.get("raw_value", None if measured_analog else temperature)
-                if explicitly_valid and measured_analog and temperature is None and sensor.analog_conversion is not None:
-                    temperature = sensor.analog_conversion.temperature_from_adc(raw_value)
-                valid = explicitly_valid and _is_finite_number(temperature)
-                corrected = float(temperature) + sensor.offset_c if valid else math.nan
-                valid = bool(valid and -40.0 <= corrected <= 100.0)
+                raw, corrected, valid = self._reading(sensor, readings.get(sensor.sensor_id), configuration["data_origin"])
                 rows.append({
                     "experiment_id": experiment_id,
                     "timestamp_ms": timestamp_ms,
                     "sensor_id": sensor.sensor_id,
-                    "raw_value": raw_value if _is_finite_number(raw_value) else None,
-                    "temperature_c": corrected if valid else math.nan,
+                    "raw_value": raw,
+                    "temperature_c": corrected,
                     "valid": valid,
                 })
             self._append("observations.csv", rows)
         return rows
 
-    def log_intervention(
-        self, experiment_id, timestamp_ms, event, source_id, x_cm=None, y_cm=None,
-        source_temp_c=None, *, initial_source_temp_c=None,
-    ):
+    def log_intervention(self, experiment_id, timestamp_ms, event, source_id, x_cm=None, y_cm=None,
+                         initial_source_temp_c=None, *, source_temp_c=None):
         timestamp_ms = _timestamp(timestamp_ms)
         if event not in {"add", "remove"}:
             raise ValueError("event must be add or remove")
         if not isinstance(source_id, str) or not source_id.strip():
             raise ValueError("A source_id is required")
-        if source_temp_c is not None and initial_source_temp_c is not None:
-            raise ValueError("Supply one initial source temperature")
-        if initial_source_temp_c is None:
-            initial_source_temp_c = source_temp_c
-        parameters = (x_cm, y_cm, initial_source_temp_c)
-        if event == "add" and any(value is None for value in parameters):
+        if source_temp_c is not None:
+            legacy = _finite(source_temp_c, "source_temp_c")
+            if initial_source_temp_c is not None and legacy != _finite(initial_source_temp_c, "initial_source_temp_c"):
+                raise ValueError("Conflicting legacy and current initial source temperatures")
+            initial_source_temp_c = legacy
+        if event == "add" and any(v is None for v in (x_cm, y_cm, initial_source_temp_c)):
             raise ValueError("Adding a source requires x_cm, y_cm and initial_source_temp_c")
-        values = [
-            "" if value is None else _finite(value, name)
-            for value, name in zip(parameters, ("x_cm", "y_cm", "initial_source_temp_c"))
-        ]
+        values = ["" if v is None else _finite(v, name) for v, name in zip((x_cm, y_cm, initial_source_temp_c), ("x_cm", "y_cm", "initial_source_temp_c"))]
         row = dict(zip(INTERVENTION_COLUMNS, (experiment_id, timestamp_ms, event, source_id, *values)))
         with self._locked():
             self._experiment(experiment_id)

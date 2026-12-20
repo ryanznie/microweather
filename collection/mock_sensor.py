@@ -9,7 +9,7 @@ import time
 import numpy as np
 
 from collection.storage import ExperimentStore
-from core.config import load_environment, load_sensors
+from core.config import load_environment, load_hardware_config, load_sensors
 from core.contracts import Source
 
 
@@ -22,6 +22,7 @@ def generate_mock_experiment(
     realtime=False,
     environment=None,
     sensors=None,
+    hardware=None,
 ):
     """Write a repeatable warm/remove/cold experiment, returning its directory.
 
@@ -34,7 +35,7 @@ def generate_mock_experiment(
         raise ValueError("duration_s must be positive and finite")
     environment = environment or load_environment()
     sensors = sensors if sensors is not None else load_sensors()
-    store = ExperimentStore(output, sensors)
+    store = ExperimentStore(output, sensors, hardware=hardware)
     store.start_experiment(
         experiment_id,
         data_origin="mock",
@@ -65,11 +66,9 @@ def generate_mock_experiment(
             next_event += 1
         if target_s > simulator.time_s:
             simulator.step(target_s - simulator.time_s)
-        simulated = simulator.sample(store.sensors)
-        readings = {
-            sensor.sensor_id: float(simulated[sensor.sensor_id] + rng.normal(0, 0.03) - sensor.offset_c)
-            for sensor in store.sensors
-        }
+        sampled = simulator.sample(sensors)
+        readings = {sensor.sensor_id: float(sampled[sensor.sensor_id] + rng.normal(0, 0.03) - sensor.offset_c)
+                    for sensor in sensors if sensor.enabled}
         store.append_observations(experiment_id, round(target_s * 1000), readings)
         if realtime and step + 1 < steps:
             target_wall += environment.sampling_interval_s
@@ -82,11 +81,16 @@ def main():
     parser.add_argument("--experiment-id", default="MOCK01")
     parser.add_argument("--duration", type=float, default=300)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--output", default="data/raw")
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--sensors-config")
+    parser.add_argument("--hardware-config")
     parser.add_argument("--split", choices=["train", "validation", "test", "calibration"], default="train")
     parser.add_argument("--realtime", action="store_true")
     args = parser.parse_args()
-    path = generate_mock_experiment(args.output, args.experiment_id, args.duration, args.seed, args.split, args.realtime)
+    hardware = load_hardware_config(args.hardware_config)
+    path = generate_mock_experiment(args.output or hardware["default_data_directory"], args.experiment_id,
+                                    args.duration, args.seed, args.split, args.realtime,
+                                    sensors=load_sensors(args.sensors_config), hardware=hardware)
     print(f"Saved MOCK data to {path}; these are simulated readings, not physical measurements.")
 
 

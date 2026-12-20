@@ -5,12 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from core.contracts import (
-    EXPERIMENT_COLUMNS,
-    INTERVENTION_COLUMNS,
-    LEGACY_OBSERVATION_COLUMNS,
-    OBSERVATION_COLUMNS,
-)
+from core.contracts import EXPERIMENT_COLUMNS, INTERVENTION_COLUMNS, OBSERVATION_COLUMNS
+from core.schema import normalize_interventions, normalize_observations
 
 
 def load_dataset(directory):
@@ -25,14 +21,10 @@ def load_dataset(directory):
         if not path.exists():
             raise ValueError(f"Missing {path}")
         frame = pd.read_csv(path, dtype={"experiment_id": str})
-        if (
-            name == "observations"
-            and "raw_value" not in frame
-            and set(LEGACY_OBSERVATION_COLUMNS).issubset(frame.columns)
-        ):
-            frame.insert(OBSERVATION_COLUMNS.index("raw_value"), "raw_value", float("nan"))
-        if name == "interventions" and "initial_source_temp_c" not in frame:
-            frame = frame.rename(columns={"source_temp_c": "initial_source_temp_c"})
+        if name == "observations":
+            frame = normalize_observations(frame)
+        elif name == "interventions":
+            frame = normalize_interventions(frame)
         if not set(columns).issubset(frame.columns):
             raise ValueError(f"{path} must contain {columns}")
         frames.append(frame)

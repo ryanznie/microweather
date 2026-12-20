@@ -37,3 +37,9 @@ def test_realized_forecast_accepts_clock_jitter_without_filling_gaps():
     matched = realized_forecasts(forecasts, observations, 2.0)
     assert matched.target_time_ms.tolist() == [10000]
     assert matched.actual_timestamp_ms.tolist() == [10003]
+
+
+def test_source_replay_accepts_current_contract():
+    events = pd.DataFrame([{"timestamp_ms": 0, "event": "add", "source_id": "warm", "x_cm": 8,
+                            "y_cm": 15, "initial_source_temp_c": 42}])
+    assert active_sources(events, 0)["warm"].temperature_c == 42

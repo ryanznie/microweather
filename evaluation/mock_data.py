@@ -69,14 +69,16 @@ def generate_mock_experiments(directory, experiments=12, duration_s=360, seed=42
                 interventions.append([experiment_id, time_ms, "remove", sources[0].source_id, "", "", ""])
             sampled = simulator.sample(sensors)
             for sensor in sensors:
-                observations.append([experiment_id, time_ms, sensor.sensor_id, None,
-                                     float(sampled[sensor.sensor_id] + rng.normal(0, 0.025)), True])
+                observations.append([experiment_id, time_ms, sensor.sensor_id,
+                                     np.nan, float(sampled[sensor.sensor_id] + rng.normal(0, 0.025)), True])
             if step < int(duration_s / environment.sampling_interval_s):
                 simulator.step(environment.sampling_interval_s)
         configuration = {
             "data_origin": "mock", "seed": seed, "scenario": scenario,
             "environment": asdict(environment), "sensors": [asdict(s) for s in sensors],
             "noise_std_c": 0.025,
+            "schema_version": 2, "raw_value_note": "No hardware ADC is simulated; raw values are unavailable",
+            "coordinates_status": "mock_placeholders" if any(not s.coordinates_confirmed for s in sensors) else "configured",
             "limitations": "Diffusion-only synthetic chamber; not physical measurements",
         }
         # Fixed start_time makes regenerated datasets reproducible byte-for-byte.

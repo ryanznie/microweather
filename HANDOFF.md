@@ -49,10 +49,11 @@ the Arduino outside the box and separating the dry sensor from the ice.
 
 | Purpose | Location |
 | --- | --- |
-| Production Arduino firmware, four channels | [hardware/sensors/sensors.ino](hardware/sensors/sensors.ino) |
+| Arduino firmware currently uploaded, four channels | [hardware/sensors/sensors.ino](hardware/sensors/sensors.ino) |
+| Main's three-channel firmware (`readings.Sx.raw_value` format; not uploaded) | [hardware/sensors.ino](hardware/sensors.ino) |
 | Earlier diagnostic sketch | [hardware/sensor_bench/sensor_bench.ino](hardware/sensor_bench/sensor_bench.ino) |
-| Collection and no-reset flag | [collection/serial_reader.py](collection/serial_reader.py) |
-| CSV persistence and thermistor conversion | [collection/storage.py](collection/storage.py), [core/config.py](core/config.py) |
+| Collection and no-reset flag (accepts both firmware formats) | [collection/serial_reader.py](collection/serial_reader.py) |
+| CSV persistence, sensor conversion, hardware config | [collection/storage.py](collection/storage.py), [collection/conversion.py](collection/conversion.py), [config/sensors.yaml](config/sensors.yaml), [config/hardware.yaml](config/hardware.yaml), [docs/SENSOR_SPECIFICATIONS.md](docs/SENSOR_SPECIFICATIONS.md) |
 | Co-location offset helper | [collection/calibrate_sensors.py](collection/calibrate_sensors.py) |
 | Source-event logging | [collection/intervention_logger.py](collection/intervention_logger.py) |
 | Recorded data, mock mode, and model dashboard | [app.py](app.py), http://127.0.0.1:8501 |
@@ -90,10 +91,13 @@ source in the repo is the reproducible starting point if temp files disappear.
 
 ```powershell
 $cycleId = 'BOX_ICE_CYCLE_' + (Get-Date -Format 'yyyyMMdd_HHmmss')
-.\.venv\Scripts\python.exe -m collection.serial_reader --port COM6 --experiment-id $cycleId --duration 600 --split train --no-reset
+.\.venv\Scripts\python.exe -m collection.serial_reader --port COM6 --experiment-id $cycleId --duration 600 --split train --no-reset --output data/raw
 ```
 
 Use a fresh experiment ID. `--no-reset` avoids asserting the serial reset lines.
+`--output data/raw` keeps new runs next to the existing ones; without it the
+collector writes to main's default `data/raw/mega2560`, and `train_dht11.py` /
+`ablation_dht11.py` would then need `--data-dir data/raw/mega2560`.
 Two captures without it had a device clock reset shortly after opening the port.
 A malformed startup line was sometimes skipped. Check for valid frames before
 starting the intervention timer. If no bytes arrive, distinguish an open but
@@ -102,13 +106,13 @@ an A0-to-GND jumper and coincided with a silent stream. Remove that temporary
 jumper before operating the sensors if it is still present.
 
 The serial sketch emits `timestamp_ms`, `readings.S1`, `readings.S4`, and
-`raw_readings.S1` through `S4`. The CSV collector saves only configured S1–S3.
+`raw_readings.S1` through `S4`. The collector folds `raw_readings` into
+per-sensor `raw_value` objects and saves only configured S1–S3.
 The browser dashboard can display S4 directly. Serial capture currently stores
 uncalibrated analog counts alongside invalid Celsius values. Both analog
-conversion profiles remain unset. YAML supports a confirmed thermistor divider
-or `adc_calibration` from two measured reference points. The latter only
-interpolates between its reference counts and is suitable after the inputs
-are stable. Using S1 as a reference gives relative agreement rather than an
+conversion profiles remain unconfirmed in `config/sensors.yaml` (S2 `ntc_beta`
+with null coefficients, S3 `unconfigured`); see `docs/SENSOR_SPECIFICATIONS.md`
+for the conversion schema. Using S1 as a reference gives relative agreement rather than an
 independent accuracy check. Do not calibrate from clipped ADC readings.
 
 ## Measured data
@@ -240,8 +244,13 @@ The older list follows.
 
 ## Workspace and verification
 
-The working tree contains uncommitted implementation changes and user-supplied
-photos/context. Review `git status` before editing or staging. In a sandbox
+Work is on branch `physical-dht11-forecast`, merged with `main` commit 2ab4a98
+(repo owner's three-sensor Mega rewrite). Conflicting shared files use main's
+version; this branch adds on top: Windows file locking in `collection/storage.py`
+(main used Unix-only `fcntl`), the four-channel firmware format and `--no-reset`
+in `collection/serial_reader.py` (with tests), plus the DHT11 forecast scripts,
+browser dashboard and this handoff. Full suite: 108 tests pass on Windows.
+Review `git status` before editing or staging. In a sandbox
 that reports dubious Git ownership, use
 `git -c safe.directory=E:/wkspc/hackathon/microweather status`.
 

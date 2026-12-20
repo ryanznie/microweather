@@ -1,6 +1,5 @@
 width_cm: 40.0
 height_cm: 30.0
-depth_cm: 20.0  # Vertical dimension of the physical chamber
 nx: 32
 ny: 32
 alpha_cm2_s: 0.12

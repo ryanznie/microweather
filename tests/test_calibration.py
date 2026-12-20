@@ -68,3 +68,13 @@ def test_calibration_requires_provenance_and_unknown_ids_are_refused():
     experiments["configuration"] = "{}"
     with pytest.raises(ValueError, match="data_origin"):
         calibrate_physics(observations, interventions, experiments, environment=env)
+
+
+def test_physics_calibration_refuses_unconfirmed_physical_coordinates():
+    env, observations, interventions, experiments = cooling_experiment()
+    config = json.loads(experiments.loc[0, "configuration"])
+    config["data_origin"] = "measured"
+    config["sensors"][0]["coordinates_confirmed"] = False
+    experiments.loc[0, "configuration"] = json.dumps(config)
+    with pytest.raises(ValueError, match="coordinates are unconfirmed"):
+        calibrate_physics(observations, interventions, experiments, environment=env)

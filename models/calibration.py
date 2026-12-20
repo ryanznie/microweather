@@ -19,6 +19,8 @@ from scipy.optimize import least_squares
 
 from core.config import Environment, Sensor, load_environment, load_sensors
 from core.contracts import Source
+from core.schema import normalize_interventions
+from features.geometry import validate_geometry
 from simulation.heat_equation import HeatSimulator
 from simulation.reconstruction import idw_reconstruct
 
@@ -49,12 +51,11 @@ def _configuration(value):
 
 
 def _source(value, default_radius=3.0):
-    temperature = value.get("temperature_c", value.get("initial_source_temp_c", value.get("source_temp_c")))
     source = Source(
         source_id=str(value["source_id"]),
         x_cm=float(value["x_cm"]),
         y_cm=float(value["y_cm"]),
-        temperature_c=float(temperature),
+        temperature_c=float(value.get("temperature_c", value.get("initial_source_temp_c", value.get("source_temp_c")))),
         radius_cm=float(value.get("radius_cm", default_radius)),
         strength=float(value.get("strength", 1.0)),
         active=bool(value.get("active", True)),
@@ -82,6 +83,7 @@ def _prepare(observations, interventions, metadata, base_environment, fallback_s
             **config.get("environment", {}),
             "ambient_temp_c": float(row.ambient_temp_c),
         })
+        validate_geometry({"configuration": config}, sensors, experiment_env)
         sensor_ids = [s.sensor_id for s in sensors]
         frame = observations[
             (observations["experiment_id"] == row.experiment_id)
@@ -202,8 +204,7 @@ def calibrate_physics(
         raise ValueError("max_duration_s must be finite and positive")
     env = environment or load_environment()
     sensor_list = list(sensors if sensors is not None else load_sensors())
-    if "initial_source_temp_c" not in interventions:
-        interventions = interventions.rename(columns={"source_temp_c": "initial_source_temp_c"})
+    interventions = normalize_interventions(interventions)
     for frame, columns in (
         (observations, {"experiment_id", "timestamp_ms", "sensor_id", "temperature_c", "valid"}),
         (interventions, {"experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "initial_source_temp_c"}),

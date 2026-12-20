@@ -1,118 +1,166 @@
 # MicroWeather
 
-A miniature temperature chamber laboratory with a stable 2D heat simulator,
-validated sensor collection, a live dashboard, and experiment-level forecasting.
-Everything runs with mock sensors while the physical chamber is being assembled.
+A miniature temperature chamber laboratory with raw sensor collection, a stable
+2D simulator, interchangeable forecasts, and a live dashboard. The current setup
+is an **Arduino Mega 2560 with three different sensors**. The physical chamber
+has not been built yet; software and bench acquisition can proceed independently.
 
-## Start here
-
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
+## Run the simulation now
 
 ```bash
+cd /Users/ryanznie/Desktop/work/microweather
 uv sync
 uv run streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit. Choose **Mock chamber**, click **Add
-source**, and turn on automatic updates. **Advance 60 simulated seconds** speeds
-up the demonstration. Change the forecast horizon, select a model, or withhold a
-sensor from reconstruction. To replay a dashboard demo, use **Recorded / live
-CSV** and select `data/synthetic/dashboard/` as the collection folder.
+Choose **Mock chamber**, click **Add source**, then enable automatic updates or
+**Advance 60 simulated seconds**. No hardware is needed. The three displayed
+sensor positions are examples, not measured positions. Mock runs are explicitly
+labeled and do not invent hardware ADC readings.
 
-Train and evaluate the sensor forecast models:
+## Hardware configuration
+
+| Sensor ID | Connected module | Mega input | Native reading |
+| --- | --- | --- | --- |
+| S1 | Grove DHT11 (photo module 4) | D2 | DHT temperature in °C |
+| S2 | Grove analog temperature / NTC (photo module 3) | A0 | ADC count |
+| S3 | Keyes thermistor board, AO output (photo module 2) | A1 | ADC count |
+
+The photo's separate three-pin DHT11 (module 1) is currently unused. Hardware
+configuration is stored in `config/hardware.yaml`; sensor types, pins, conversion
+parameters, offsets and positions are in `config/sensors.yaml`.
+
+The Grove analog revision and Keyes thermistor/divider constants are still
+unconfirmed. Their raw counts are collected, but Celsius stays **invalid/NaN**
+until a verified formula is configured. A plausible guessed temperature is not a
+measurement. See [sensor specifications](docs/SENSOR_SPECIFICATIONS.md) and
+[firmware/setup instructions](hardware/README.md).
+
+## Start on the bench before building the chamber
+
+1. Keep the three connected probes together in stable room air, away from the
+   board's heat. Leave them unmounted while checking the feed.
+2. Upload `hardware/sensors.ino` using the Mega 2560 target and the documented DHT
+   library. Firmware sends actual DHT readings and A0/A1 ADC counts every two
+   seconds at 115200 baud. It does not guess analog Celsius conversions.
+3. Find the USB port, then record a short bench run:
 
 ```bash
+uv run python -m serial.tools.list_ports
+uv run python -m collection.serial_reader \
+  --port /dev/cu.usbmodemXXXX --experiment-id BENCH01 --duration 60
+```
+
+New files go to `data/raw/mega2560`. Select **Recorded / live CSV** in the dashboard
+to view raw and converted values. Raw values remain visible even when conversion
+or sensor geometry is pending. This development session has not connected to or
+captured measurements from the Mega.
+
+## Confirm conversions and calibrate relative offsets
+
+Identify the Grove board revision and the Keyes module's thermistor parameters
+before setting `conversion.confirmed: true`. Conversion supports an explicitly
+configured NTC beta divider or linear voltage sensor; it never guesses a circuit
+from board color. DHT11 is limited by its coarse resolution, approximately ±2°C
+accuracy and response lag. Temperature offsets do not correct sensitivity or lag.
+
+After both analog formulas are confirmed, start a **fresh** co-located run. Keep
+all probes together for about ten minutes in stable room air:
+
+```bash
+uv run python -m collection.serial_reader \
+  --port /dev/cu.usbmodemXXXX --experiment-id CAL01 \
+  --duration 620 --split calibration --colocated
+
+uv run python -m collection.calibrate_sensors \
+  --experiment-id CAL01 --reference S1
+```
+
+The result is `artifacts/sensor_calibration.yaml`, with relative offsets, sample
+counts, coverage and provenance. To apply a measured report to the matching YAML:
+
+```bash
+uv run python -m collection.calibrate_sensors \
+  --experiment-id CAL01 --reference S1 --apply-to config/sensors.yaml
+```
+
+The original CSV values and per-run configuration remain unchanged. Offsets are
+applied once: `temperature_c = convert(raw_value) + offset_c`. Calibration refuses
+validation/test runs, unknown analog formulas, short or sparse data, and mock
+reports when applying offsets to hardware configuration.
+
+## Build and record the chamber
+
+Use a 40 × 30 × 20 cm box, or record the actual dimensions if different. Mount
+all three sensors at 10 cm height in a non-collinear arrangement. Measure each
+x/y coordinate in cm from the lower-left corner, enter it in `config/sensors.yaml`,
+and set that sensor's `coordinates_confirmed: true`. The current coordinates are
+mock placeholders and must not be described as actual placement.
+Record the footprint in `config/environment.yaml` and chamber details in
+`config/hardware.yaml`; update the chamber status after construction.
+
+Use sealed warm and cold bottles. Record each source's position and initial
+measured temperature when adding it. Verify a measurable response before starting
+long experiments; small temperature changes may be below the DHT11's resolution.
+Create separate ambient, heating, cooling, source removal, moved-source and
+simultaneous-source runs. Assign train/validation/test by experiment before fitting.
+
+```bash
+uv run python -m collection.serial_reader \
+  --port /dev/cu.usbmodemXXXX --experiment-id E02 --duration 600 --split train
+
+uv run python -m collection.intervention_logger add warm-left \
+  --experiment-id E02 --x-cm 8 --y-cm 15 --initial-source-temp-c 42
+
+uv run python -m collection.intervention_logger remove warm-left --experiment-id E02
+```
+
+The example source coordinates/temperature are command syntax, not measured
+values. Use the dashboard buttons at the time of the actual physical action, or
+run the logger in another terminal while collection continues. Measured field
+reconstruction/training waits for confirmed sensor geometry; bench raw collection
+and relative sensor calibration do not require the chamber.
+
+## Train, evaluate and compare
+
+```bash
+# Reproducible three-sensor mock experiments; no physical performance claim.
 uv run python train.py --mock
 uv run python evaluate.py
-```
 
-The first command creates 12 independent simulated experiments and fits ridge
-only on training experiments. The second compares ridge, numerical physics and
-persistence forecasts with held-out sensor values at 10, 30 and 60 seconds. Reports are written to
-`artifacts/metrics.csv`, `artifacts/predictions.csv`, and `artifacts/forecast.html`.
-`artifacts/reconstruction.csv` reports sensor reconstruction error with each
-target excluded from interpolation.
-Validation and test experiments remain separate in the reports. Mock results
-test the software pipeline; they do not establish physical accuracy or sim-to-real
-transfer.
+# Once you have calibrated measured data with train/validation/test runs:
+uv run python train.py --data-dir data/raw/mega2560
+uv run python evaluate.py --data-dir data/raw/mega2560
 
-## Run on the Arduino Mega
+# Effective physics rates fitted only on measured training runs.
+uv run python -m models.calibration --data-dir data/raw/mega2560
 
-The physical setup uses a Grove DHT11 on D2, a Grove analog thermistor on A0,
-and a red analog temperature module on A1. The [hardware guide](hardware/README.md)
-covers uploading the sketch, configuring conversions, and recording the
-10-minute co-location run. Both analog channels retain raw ADC counts until
-their Celsius conversions are configured.
-
-Build the 40 × 30 × 20 cm chamber and mount the three probes 10 cm above the
-floor. After co-location calibration, enter their measured coordinates in the
-generated sensor profile and start the first ambient run:
-
-```powershell
-$ambientC = Read-Host "Measured ambient temperature in Celsius"
-uv run python -m collection.serial_reader --port COM6 --experiment-id E01 --duration 600 --split calibration --ambient-temp-c $ambientC --sensors config/sensors.calibrated.yaml
-```
-
-Open **Recorded / live CSV** in the dashboard and select E01. For later runs,
-record interventions as you add or remove each sealed bottle. Record its initial
-temperature, placement, and water volume. Use the E01–E10 schedule in the
-[original project brief](PROJECT_BRIEF.md) with the current three-sensor
-layout. Reserve E09 and E10 for held-out evaluation.
-
-## Collect or generate data without the dashboard
-
-```bash
-# Fast, deterministic mock acquisition; add --realtime for wall-clock pacing.
-uv run python -m collection.mock_sensor \
-  --experiment-id MOCK01 --duration 300 --output data/synthetic/acquisition
-
-# Generate fields for neural surrogate training, with trajectory-level splits.
-uv run python -m simulation.generate_data \
-  --trajectories 12 --steps 120 --output data/synthetic/fields.npz
-
-# Fit and evaluate on your own CSV collection, honoring experiments.csv splits.
-uv run python train.py --data-dir data/raw
-uv run python evaluate.py --data-dir data/raw
-
-# Run verification.
-uv run pytest -q
-```
-
-Run each command with `--help` for additional settings. Source location,
-diffusivity, ambient loss, sensor geometry, history length and forecast horizons
-are configured in `config/`. Collected data, virtual environments and generated
-model artifacts are excluded from Git.
-
-## Optional neural model and physics calibration
-
-```bash
-# Train on simulated field ground truth; generate fields.npz first (above).
-uv sync --extra neural
-uv run --extra neural python train_cnn.py --epochs 3
-
-# Fit effective physics rates using two training experiments, with runtime caps.
-uv run python -m models.calibration --data-dir data/synthetic/mock \
-  --max-experiments 2 --max-duration 120 --max-samples 16 --max-nfev 20
-
-# Include optional neural checks when running the test suite.
+# Functional verification, including optional CNN checks.
 uv run --extra neural pytest -q
 ```
 
-The CNN saves `artifacts/cnn.pt` and `artifacts/cnn.metrics.json`. Its report uses
-independent trajectory splits and evaluates against simulated future fields,
-including a persistence comparison. Pairs crossing an unknown future intervention
-are excluded. Three epochs are a smoke run and may not improve on persistence.
-Select **CNN surrogate** in the dashboard after training.
+Ridge uses 15 snapshots × 3 sensors, rolling statistics/rates, geometry, ambient
+conditions and known source events. It returns three sensor temperatures at each
+of 10, 30 and 60 seconds. Persistence and numerical physics share the forecast
+interface. Reports retain split/provenance in `artifacts/metrics.csv`,
+`predictions.csv`, `reconstruction.csv`, and `forecast.html`. A previous four-sensor
+ridge artifact must be retrained for the current three-sensor configuration.
 
-Calibration saves `artifacts/calibration.json`, including the training experiment
-IDs, provenance, fitted parameters and assumptions. Check **Use fitted physics
-parameters** in the dashboard to use it. A training fit error is not held-out
-accuracy. Refit on measured training experiments before assessing sim-to-real
-transfer; calibration explicitly refuses validation and test experiments.
+Optional CNN field surrogate:
 
-## Data and model contracts
+```bash
+uv run python -m simulation.generate_data \
+  --trajectories 12 --steps 120 --output data/synthetic/fields.npz
+uv sync --extra neural
+uv run --extra neural python train_cnn.py --epochs 3
+uv run --extra neural streamlit run app.py
+```
 
-Three append-only tables share experiment-relative timestamps:
+CNN training/evaluation uses simulated field truth and whole-trajectory splits.
+Three epochs are a smoke run and may not beat persistence. Inference from a sparse
+sensor reconstruction remains unvalidated on physical data.
+
+## Version 2 data contract and compatibility
 
 ```text
 observations.csv: experiment_id,timestamp_ms,sensor_id,raw_value,temperature_c,valid
@@ -120,37 +168,31 @@ interventions.csv: experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,initial_
 experiments.csv: experiment_id,start_time,ambient_temp_c,sampling_interval_s,water_volume_ml,configuration,split
 ```
 
-`configuration` is JSON containing `data_origin` (`mock` or `measured`), sensor
-positions, types, conversion profiles, offsets, and any initial sources.
-`start_time` is UTC. Row timestamps are elapsed integer milliseconds. The raw
-value for a physical analog sensor is an ADC count.
-Invalid or missing temperatures remain invalid. A device
-reset stops collection so two clock epochs cannot silently become one experiment.
+`configuration` snapshots hardware, chamber geometry, sensor types/pins, formulas,
+calibration offsets, coordinate status, initial sources, and `data_origin` (`mock`
+or `measured`). Raw units are sensor-specific. `valid` describes converted Celsius;
+a valid ADC count may be retained alongside invalid Celsius. UTC `start_time` and
+elapsed integer milliseconds synchronize observations and interventions.
 
-Arrays are indexed `[y, x]`, physical coordinates are centimeters from the lower
-left, and all temperatures are Celsius. The simulator uses no-flux walls,
-ambient heat loss and circular source relaxation. It rejects unstable steps.
+Legacy recordings under `data/raw` remain unchanged. Readers accept the old
+`source_temp_c` name and missing raw column in memory; missing raw data stay
+missing. To create an editable version-2 copy in a new directory:
 
-Ridge predicts changes relative to current measurements using 15 historical
-snapshots, temporal statistics, sensor geometry, ambient conditions and source
-events known at prediction time. Preprocessing is fitted on training experiments
-only. Missing history produces an explicit unavailable forecast.
+```bash
+uv run python -m collection.migrate_csv \
+  --source data/raw --destination data/processed/legacy-v2
+```
 
 ## Scientific limits
 
-- A 2D diffusion model omits convection, buoyancy, vertical gradients and cooling
-  of the source bottles. Its parameters are effective approximations.
-- Spatial heatmaps are interpolated estimates, not physical ground truth. A
-  withheld sensor is excluded from interpolation before checking its error.
-- Numerical and hypothetical forecasts assume the stated source configuration;
-  an unannounced future intervention cannot be predicted from past readings.
-- Neural models trained on simulated fields require measured held-out sensor
-  evaluation before any real-world performance claim.
-- No physical experiments have been performed by this repository. Identify the
-  sensors, collect calibrated measurements, and then assess transfer.
+The diffusion model omits convection, buoyancy, vertical gradients and bottle
+cooling. Heterogeneous probes have different resolution, bias and response time.
+Withholding one of three sensors leaves only two to interpolate the field.
+Interpolated heatmaps are estimates and never physical field ground truth.
+Forecasts assume the current known source configuration unless a scenario is
+explicitly supplied. No measured sim-to-real performance is claimed.
 
-The full supplied brief is preserved in [PROJECT_BRIEF.md](PROJECT_BRIEF.md).
-The incremental plan and shared interfaces are in
-[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
-Executed checks and explicitly synthetic benchmark results are recorded in
-[VALIDATION.md](VALIDATION.md).
+See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for the current parallel work
+and phase plan. [PROJECT_BRIEF.md](PROJECT_BRIEF.md) preserves the original,
+superseded four-sensor brief. [VALIDATION_MEGA.md](VALIDATION_MEGA.md) records current
+verification; [VALIDATION.md](VALIDATION.md) records the historical prototype run.

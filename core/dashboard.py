@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from core.contracts import Source
+from core.schema import normalize_interventions
 
 
 def metadata_configuration(metadata) -> dict:
@@ -29,14 +30,13 @@ def active_sources(interventions, timestamp_ms, initial_sources=()):
             active[source.source_id] = source
     if interventions is None or len(interventions) == 0:
         return active
-    events = interventions if isinstance(interventions, pd.DataFrame) else pd.DataFrame(interventions)
+    events = normalize_interventions(interventions if isinstance(interventions, pd.DataFrame) else pd.DataFrame(interventions))
     events = events.loc[pd.to_numeric(events.timestamp_ms) <= timestamp_ms].sort_values("timestamp_ms", kind="stable")
     for event in events.to_dict("records"):
         if event["event"] == "remove":
             active.pop(str(event["source_id"]), None)
         elif event["event"] == "add":
-            temperature = event.get("initial_source_temp_c", event.get("source_temp_c"))
-            values = (event.get("x_cm"), event.get("y_cm"), temperature)
+            values = [event.get(key) for key in ("x_cm", "y_cm", "initial_source_temp_c")]
             if all(value is not None and np.isfinite(float(value)) for value in values):
                 source = Source(str(event["source_id"]), *map(float, values))
                 active[source.source_id] = source
