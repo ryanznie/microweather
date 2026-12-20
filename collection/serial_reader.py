@@ -1,15 +1,16 @@
 """Read newline-delimited sensor JSON; never substitute simulated values."""
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import logging
+import math
 import time
 
 import serial
 
 from collection.storage import ExperimentStore, _timestamp
-from core.config import load_environment, load_sensors
+from core.config import load_environment, load_hardware_config, load_sensors
 
 LOGGER = logging.getLogger(__name__)
 
@@ -31,19 +32,27 @@ def parse_serial_line(line):
     return _timestamp(packet["timestamp_ms"]), packet["readings"]
 
 
-def collect_serial(port, output, experiment_id, *, baud=115200, duration_s=None, split="train", environment=None, sensors=None):
-    if duration_s is not None and duration_s <= 0:
-        raise ValueError("duration_s must be positive")
-    environment = environment or load_environment()
+def collect_serial(port, output, experiment_id, *, baud=None, duration_s=None, split="train",
+                   environment=None, sensors=None, hardware=None, colocated=False):
+    if duration_s is not None and (not math.isfinite(duration_s) or duration_s <= 0):
+        raise ValueError("duration_s must be positive and finite")
+    hardware = hardware if hardware is not None else load_hardware_config()
+    environment = environment or replace(load_environment(), sampling_interval_s=float(hardware["sampling_interval_s"]))
     sensors = sensors if sensors is not None else load_sensors()
-    store = ExperimentStore(output, sensors)
+    baud = hardware["serial_baud"] if baud is None else baud
+    if isinstance(baud, bool) or not isinstance(baud, int) or baud <= 0:
+        raise ValueError("baud must be a positive integer")
+    if colocated and split != "calibration":
+        raise ValueError("Co-located collection must use split='calibration'")
+    store = ExperimentStore(output, sensors, hardware=hardware)
     store.start_experiment(
         experiment_id,
         data_origin="measured",
         ambient_temp_c=environment.ambient_temp_c,
         sampling_interval_s=environment.sampling_interval_s,
         split=split,
-        configuration={"environment": asdict(environment), "serial_port": port, "baud": baud},
+        configuration={"environment": asdict(environment), "serial_port": port, "baud": baud,
+                       "sensors_colocated": bool(colocated)},
     )
     started = time.monotonic()
     first_device_ms = None
@@ -91,15 +100,23 @@ def collect_serial(port, output, experiment_id, *, baud=115200, duration_s=None,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, help="For example /dev/cu.usbmodem1101")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=None)
     parser.add_argument("--experiment-id", required=True)
     parser.add_argument("--duration", type=float, default=None, help="Stop after this many seconds; otherwise Ctrl+C")
-    parser.add_argument("--output", default="data/raw")
+    parser.add_argument("--output", default=None)
+    parser.add_argument("--sensors-config", help="Sensor types, conversions, positions and offsets YAML")
+    parser.add_argument("--hardware-config", help="Mega hardware/serial configuration YAML")
+    parser.add_argument("--colocated", action="store_true", help="Declare probes co-located for relative calibration; requires --split calibration")
     parser.add_argument("--split", choices=["train", "validation", "test", "calibration"], default="train")
     args = parser.parse_args()
+    hardware = load_hardware_config(args.hardware_config)
+    sensors = load_sensors(args.sensors_config)
+    baud = args.baud if args.baud is not None else int(hardware["serial_baud"])
+    output = args.output or hardware["default_data_directory"]
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
-        result = collect_serial(args.port, args.output, args.experiment_id, baud=args.baud, duration_s=args.duration, split=args.split)
+        result = collect_serial(args.port, output, args.experiment_id, baud=baud, duration_s=args.duration,
+                                split=args.split, sensors=sensors, hardware=hardware, colocated=args.colocated)
     except KeyboardInterrupt:
         print("Collection stopped; completed CSV rows are saved.")
     else:

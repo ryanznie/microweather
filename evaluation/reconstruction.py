@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from core.config import Sensor, load_environment, load_sensors
+from features.geometry import validate_geometry
 from features.temporal import valid_mask
 from simulation.heat_equation import HeatSimulator
 from simulation.reconstruction import idw_reconstruct
@@ -22,6 +23,7 @@ def reconstruction_metrics(observations, experiments, stride=5):
         recorded = config.get("environment", {})
         geometry = {key: recorded[key] for key in ("width_cm", "height_cm", "nx", "ny") if key in recorded}
         environment = replace(base, **geometry)
+        validate_geometry(metadata, sensors, environment)
         experiment = observations.loc[observations.experiment_id == metadata["experiment_id"]]
         valid = valid_mask(experiment.valid)
         experiment = experiment.loc[valid & np.isfinite(pd.to_numeric(experiment.temperature_c, errors="coerce"))]

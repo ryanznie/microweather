@@ -14,6 +14,9 @@ class Source:
     active: bool = True
 
 
-OBSERVATION_COLUMNS = ["experiment_id", "timestamp_ms", "sensor_id", "temperature_c", "valid"]
-INTERVENTION_COLUMNS = ["experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "source_temp_c"]
+SCHEMA_VERSION = 2
+LEGACY_OBSERVATION_COLUMNS = ["experiment_id", "timestamp_ms", "sensor_id", "temperature_c", "valid"]
+LEGACY_INTERVENTION_COLUMNS = ["experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "source_temp_c"]
+OBSERVATION_COLUMNS = ["experiment_id", "timestamp_ms", "sensor_id", "raw_value", "temperature_c", "valid"]
+INTERVENTION_COLUMNS = ["experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "initial_source_temp_c"]
 EXPERIMENT_COLUMNS = ["experiment_id", "start_time", "ambient_temp_c", "sampling_interval_s", "water_volume_ml", "configuration", "split"]

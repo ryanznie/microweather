@@ -1,68 +1,87 @@
-# MicroWeather implementation plan
+# MicroWeather — Mega 2560 / three-sensor implementation plan
 
-## First deliverable
+## Current scope
 
-Run the complete pipeline without hardware: configurable heat simulation → noisy
-mock sensor readings → append-only CSV collection and intervention logging →
-causal forecasting → a live dashboard and experiment-level evaluation.
+Keep the working simulator, dashboard, forecasting interfaces and experiment-split
+checks. Adapt acquisition to the user's assembled Arduino Mega 2560 and three
+heterogeneous sensors: S1 Grove DHT11 on D2, S2 Grove analog temperature on A0,
+S3 Keyes analog thermistor board on A1 (exact part/thermistor constants pending).
+The user's photo shows an additional unused 3-pin DHT11; it is not a fourth input.
+The chamber is not built yet; start with a bench check and co-located sensors.
+Physical operation is user-reported;
+no measurements have been captured or electrical validation claimed by this work.
 
-## Shared contracts
+## Shared contracts (schema version 2)
 
-- Coordinates use centimeters, origin at the bottom left; arrays use `[y, x]`.
-- Fields have shape `(environment.ny, environment.nx)` and temperatures in °C.
-- Sensor timestamps and intervention timestamps are integer milliseconds elapsed
-  since the experiment began. `start_time` is a UTC ISO-8601 string.
-- `observations.csv`: `experiment_id,timestamp_ms,sensor_id,temperature_c,valid`.
-- `interventions.csv`: `experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,source_temp_c`.
-- `experiments.csv`: `experiment_id,start_time,ambient_temp_c,sampling_interval_s,water_volume_ml,configuration,split`.
-- `configuration` is JSON, including `data_origin` (`mock` or `measured`), sensor
-  geometry, and initial source configuration. Simulation output is never labeled
-  a physical experiment. Split and provenance are retained in evaluation.
-- Arduino serial: one JSON object per line at 115200 baud, e.g.
-  `{"timestamp_ms":2000,"readings":{"S1":22.1,"S2":22.0,"S3":21.9,"S4":22.0}}`.
-  Missing/invalid readings are recorded as invalid; no invented measurements.
-- Shared configuration and dataclasses live in `core/`; `Source` uses
-  `source_id,x_cm,y_cm,temperature_c,radius_cm,strength,active`.
-- `HeatSimulator(env, initial_temperature=None)` exposes `.field`, `.time_s`,
-  `.sources`, `add_source(Source)`, `remove_source(source_id)`, `step(seconds)`,
-  `sample(sensors) -> dict[str,float]`, and `forecast(horizons_s)` without mutating
-  the current state. Sources are fixed-temperature relaxation regions.
-- `idw_reconstruct(readings, sensors, environment, exclude_ids=())` interpolates
-  input sensors; it produces an estimate, never measured field ground truth.
-- Forecast model contract: `fit(observations, interventions, experiments)` and
-  `predict(history, interventions, horizons_s)` return sensor predictions. Each
-  training sample and forecast stays within one experiment; history and events
-  after forecast time are excluded unless explicitly planned.
+- `observations.csv`: `experiment_id,timestamp_ms,sensor_id,raw_value,temperature_c,valid`.
+- `interventions.csv`: `experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,initial_source_temp_c`.
+- `experiments.csv` retains its existing columns. Its configuration JSON snapshots
+  schema version, hardware, sensor types/pins, conversion parameters, additive
+  calibration offsets, coordinates/status, chamber dimensions and provenance.
+- Raw values are never overwritten by Celsius conversion or offset correction.
+  DHT11 raw temperature is in Celsius; analog raw readings are ADC counts. Missing
+  or unconvertible measurements keep their raw value and have invalid/NaN Celsius.
+- Serial remains newline-delimited JSON at 115200 baud, every two seconds:
+  `{"timestamp_ms":2000,"readings":{"S1":{"raw_value":22,"valid":true},"S2":{"raw_value":512},"S3":{"raw_value":498}}}`.
+  Host conversion is authoritative for analog raw values. An unconfirmed analog
+  formula must not produce a plausible-looking Celsius reading.
+- `Sensor` retains old constructor fields and adds sensor_type, pin, z_cm,
+  coordinates_confirmed, conversion (a mapping). Offset remains additive.
+- `collection.conversion.convert_raw(sensor, raw_value)` returns uncorrected °C
+  or raises ValueError for missing/unconfirmed/invalid conversion. Supported
+  formulas: Celsius passthrough, configured NTC beta divider, configured linear
+  voltage sensor. `offset_c` is applied once, in storage.
+- Storage `append_observations` supports old Celsius scalar packets and explicit
+  new raw packets, preserving missing raw as missing. Mock mode remains functional
+  with explicitly simulated Celsius rather than guessed ADC hardware output.
+- Storage `log_intervention(..., initial_source_temp_c=...)` is canonical; accept
+  legacy `source_temp_c` as a backward-compatible keyword, reject disagreements.
+- Legacy CSV readers normalize schemas in memory via core/schema.py. Never invent
+  raw values for old files. New default collection goes to data/raw/mega2560;
+  legacy data/raw files are left untouched. Explicit migration copies to a new
+  directory and retains experiment provenance if needed.
+- Coordinate convention stays cm from the lower-left, arrays [y,x], field 32×32,
+  chamber footprint 40×30 cm, sensor height 10 cm. Current x/y positions are mock
+  placeholders; physical field inference/training must require confirmed geometry.
+- Source dataclass and HeatSimulator API stay unchanged; only event-table naming
+  changes. Model sensor histories now have 15×3 inputs and 3×3 horizon outputs.
 
-## Incremental milestones
+## Parallel work and incremental delivery
 
-1. **Foundation:** configuration, stable finite differences, mock/serial readers,
-   validated CSV persistence, intervention logging, hardware protocol notes.
-2. **Working demo:** Streamlit dashboard with timed mock updates, replay of CSV
-   readings, sensor charts, field reconstruction and simulated field forecasts.
-3. **Forecasting:** persistence and ridge, causal feature extraction, reproducible
-   mock experiments, train/validation/test splits by experiment, 10/30/60 s errors.
-4. **Optional research:** synthetic field datasets, a CNN surrogate and train-only
-   physics calibration; clearly identify what is implemented versus validated.
-5. **Verification:** stability/conservation, serial validation, causal feature and
-   split checks, a real CLI smoke run, dashboard smoke test, setup documentation.
+1. Acquisition: version-2 raw-preserving storage, serial validation/metadata,
+   intervention logging, schema migration and compatibility tests.
+2. Sensor calibration/hardware: verify manufacturer evidence, implement configured
+   conversion functions, co-located relative offset calibration with YAML output,
+   and Mega firmware emitting actual DHT11 temperature plus raw A0/A1 counts.
+3. Physics/model integration: keep stable physical simulation, adapt schema readers,
+   remove four-sensor assumptions, preserve experiment splits and causal features,
+   and reject physical modeling with unconfirmed geometry.
+4. Parent integration: config, dashboard provenance/raw display, stale model/session
+   detection, updated setup instructions, end-to-end tests and smoke runs.
 
-## Physical work that requires the user
+## Physical phases (user executes while software proceeds)
 
-Identify the sensor model before wiring or firmware; co-locate sensors for relative
-offset calibration; collect the brief's E01–E10 experiments. Do not claim physical
-accuracy or sim-to-real transfer until held-out measured data have been evaluated.
+1. Environment (30 min): chamber, exact coordinates, sealed bottles, serial feed.
+2. Calibration/pilot (30 min): confirm analog modules/formulas; co-locate all probes
+   for 10 minutes, compute relative offsets, mount at 10 cm, verify a warm response.
+3. Collection/modeling (150 min): independent ambient/heating/cooling/removal/moved
+   and simultaneous-source runs. Assign train/validation/test by run before fitting.
+4. Transfer (90 min): fit effective physics rates only on measured training runs;
+   compare 10/30/60 s forecasts. Residual correction is optional.
+5. Evaluation (90 min): measured held-out MAE/RMSE against persistence/physics;
+   withhold one of the three sensors from spatial reconstruction.
+6. Demo (60 min): repeatable physical intervention, forecasts, measured comparison,
+   presentation with methodology and limits. These phases total 7.5 hours.
 
-The 2D diffusion model omits convection and buoyancy. Sparse sensor readings cannot
-establish a real temperature field. Counterfactual forecasts remain simulation
-scenarios until tested against measured interventions.
+## Missing confirmations / deliberate limits
 
-## Implemented software
-
-Milestones 1–3 are implemented and run with mock data. Milestone 4 includes
-trajectory-split field generation, optional CNN training/inference, and bounded
-train-only physics calibration. The dashboard supports all four model choices,
-held-out interpolation, recorded/live CSV data, intervention logs, and hypothetical
-physics scenarios. Sensor firmware awaits the sensor model. A learned physics
-residual, FNO, uncertainty estimation, and autonomous experiment selection remain
-future work. No measured sim-to-real result exists yet.
+- Grove analog board revision and thermistor/divider constants.
+- Exact red module part number and transfer function; color is insufficient.
+- Measured x/y positions for all sensors and actual bottle positions.
+- ADC reference voltage if a voltage-based analog model is selected; actual USB
+  port and Arduino library installation are machine-specific.
+- Hardware confirmation does not establish Celsius conversion or sensor accuracy.
+  DHT11 resolution/lag differs from analog probes. Offsets correct relative bias,
+  not sensitivity, response time or absolute accuracy. Three probes provide sparse
+  coverage; interpolation is never physical field ground truth. The diffusion
+  model omits convection, buoyancy, vertical gradients and source-bottle cooling.

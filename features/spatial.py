@@ -5,13 +5,15 @@ import json
 import numpy as np
 import pandas as pd
 
+from core.schema import normalize_interventions
+
 
 def with_initial_sources(interventions, metadata, experiment_id):
     """Treat documented starting sources as known events at experiment time zero."""
     raw = metadata.get("configuration", {})
     configuration = json.loads(raw) if isinstance(raw, str) else raw
     initial = configuration.get("initial_sources", [])
-    events = interventions.copy() if interventions is not None else pd.DataFrame()
+    events = normalize_interventions(interventions) if interventions is not None else pd.DataFrame()
     starting = []
     for source in initial:
         source_id = str(source["source_id"])
@@ -21,7 +23,7 @@ def with_initial_sources(interventions, metadata, experiment_id):
             continue
         starting.append({"experiment_id": str(experiment_id), "timestamp_ms": 0, "event": "add",
                          "source_id": source_id, "x_cm": source["x_cm"], "y_cm": source["y_cm"],
-                         "source_temp_c": source.get("temperature_c", source.get("source_temp_c"))})
+                         "initial_source_temp_c": source.get("temperature_c", source.get("initial_source_temp_c", source.get("source_temp_c")))})
     if starting:
         events = pd.concat([pd.DataFrame(starting), events], ignore_index=True)
     return events
@@ -31,6 +33,7 @@ def active_sources(interventions: pd.DataFrame | None, experiment_id: str, at_ms
     active = {}
     if interventions is None or interventions.empty:
         return active, 0.0
+    interventions = normalize_interventions(interventions)
     events = interventions[
         (interventions["experiment_id"].astype(str) == str(experiment_id))
         & (interventions["timestamp_ms"] <= at_ms)
@@ -42,7 +45,7 @@ def active_sources(interventions: pd.DataFrame | None, experiment_id: str, at_ms
             active.pop(str(row.source_id), None)
             last_event = int(row.timestamp_ms)
         elif event in {"add", "source_added", "add_source", "update"}:
-            values = np.asarray([row.x_cm, row.y_cm, row.source_temp_c], dtype=float)
+            values = np.asarray([row.x_cm, row.y_cm, row.initial_source_temp_c], dtype=float)
             if not np.isfinite(values).all():
                 raise ValueError("Source-add events require finite coordinates and temperature")
             active[str(row.source_id)] = values

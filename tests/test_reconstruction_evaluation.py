@@ -8,11 +8,11 @@ from evaluation.reconstruction import reconstruction_metrics
 
 def test_leave_one_out_target_is_excluded_from_estimate():
     observations = pd.DataFrame([
-        {"experiment_id": "T", "timestamp_ms": 0, "sensor_id": f"S{i}", "temperature_c": 30 if i == 4 else 20, "valid": True}
-        for i in range(1, 5)
+        {"experiment_id": "T", "timestamp_ms": 0, "sensor_id": f"S{i}", "temperature_c": 30 if i == 3 else 20, "valid": True}
+        for i in range(1, 4)
     ])
     metadata = pd.DataFrame([{"experiment_id": "T", "split": "test", "configuration": json.dumps({"data_origin": "mock"})}])
     metrics = reconstruction_metrics(observations, metadata, stride=1)
-    held_out = metrics.loc[metrics.sensor_id == "S4"].iloc[0]
+    held_out = metrics.loc[metrics.sensor_id == "S3"].iloc[0]
     assert held_out.mae_c == pytest.approx(10)
     assert held_out.validation_type == "leave_one_input_out"

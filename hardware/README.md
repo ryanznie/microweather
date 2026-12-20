@@ -1,63 +1,118 @@
-# Arduino acquisition: identify the sensor before wiring
+# Arduino Mega 2560: bench check before chamber construction
 
-The sensor model is currently unknown. Do not wire a guessed pinout or upload
-model-specific firmware. DS18B20, DHT22, and analog thermistors require different
-wiring, libraries and conversion procedures. `sensors.ino` will be added after the
-part number, sensor count, supply voltage and connection type are confirmed.
+The user reports the Mega and breadboard assembled. The chamber has not been
+built yet. First inspect the serial feed on the bench; confirm the analog sensor
+formulas before collecting a fresh co-located offset-calibration run. Current x/y
+coordinates in YAML are mock placeholders, not measured placements.
 
-## Shared serial contract
+## Sensor map
 
-- Arduino Uno, USB serial, **115200 baud**, one UTF-8 JSON object per line.
-- Emit a complete snapshot every **2 seconds**, after real conversions finish.
-- Use `millis()` for `timestamp_ms` and keep it increasing during a run.
-- IDs match `config/sensors.yaml`; omit a failed probe or emit `null`. Never
-  substitute a temperature for a failed read. A healthy example frame is:
+| ID | User's module | Mega signal | Raw value |
+| --- | --- | --- | --- |
+| S1 | Grove DHT11 temperature/humidity (photo #4) | D2 | Native DHT temperature, °C |
+| S2 | Grove analog temperature thermistor (photo #3) | A0 | ADC count, 0–1023 |
+| S3 | Red Keyes analog thermistor/comparator module (photo #2) | A1 from the module's **A0/AO** output | ADC count, 0–1023 |
 
-```json
-{"timestamp_ms":2000,"readings":{"S1":22.1,"S2":22.0,"S3":21.9,"S4":22.0}}
-```
+The red module's D0/DO output is a comparator threshold, not an analog
+temperature. It is not used. The separate three-pin DHT11 module in the photo
+(#1) is a spare and is not a fourth configured sensor. This map records the
+user's reported connections; this software has not electrically tested them.
 
-The example describes the protocol; it is not a device measurement. Boot messages
-and malformed frames are skipped with a warning. Partial lines are buffered.
-Out-of-range, missing and non-finite probe readings are persisted as invalid NaNs.
-Configured `offset_c` is an additive correction in °C; calibrate it as reference
-temperature minus that probe's reading.
+Grove analog revision and the red board's thermistor/divider constants remain
+unconfirmed. Raw acquisition works without those constants. Their Celsius
+temperatures intentionally remain invalid until `config/sensors.yaml` contains
+confirmed formulas. The manufacturer evidence and formulas are in
+[SENSOR_SPECIFICATIONS.md](../docs/SENSOR_SPECIFICATIONS.md).
 
-The collector anchors device uptime to the UTC experiment start clock when the
-first valid frame arrives. Dashboard/CLI interventions use elapsed time from that
-same start. A reset or wrapped device clock requires a new experiment ID; packets
-with repeated or backwards timestamps are rejected. A run is much shorter than
-the Uno's approximately 49-day `millis()` wrap period.
+## Firmware
+
+`hardware/sensors.ino` targets **Arduino Mega or Mega 2560 / ATmega2560**. It uses
+the **DHT sensor library by Adafruit**, with its Library Manager dependencies,
+and explicitly selects DHT11. It reads D2, A0 and A1 every two seconds and emits
+NDJSON at 115200 baud. It does not convert the analog readings or apply offsets.
+
+In Arduino IDE, create a sketch named **sensors**, paste the contents of
+`hardware/sensors.ino`, install the Adafruit DHT library, select the Mega board
+and actual USB port, and verify/compile before uploading. This repository's
+firmware has not been compiled with an Arduino toolchain or flashed to hardware
+in this session; `arduino-cli` was not installed on the host.
+
+The Mega ADC is used in its default 10-bit mode. Do not add
+`analogReadResolution()` calls intended for newer board families. The YAML
+records a nominal 5 V board supply separately from the measured ADC reference;
+do not use the nominal voltage as a measured reference for voltage conversions.
+
+## Bench capture
+
+Close Arduino Serial Monitor before starting Python, so only one application
+owns the USB port. Discover the actual port:
 
 ```bash
-uv run python -m collection.serial_reader --port /dev/cu.usbmodem1101 \
-  --experiment-id E01 --duration 600 --split calibration --output data/raw
-
-uv run python -m collection.intervention_logger add warm-left \
-  --experiment-id E02 --x-cm 8 --y-cm 15 --source-temp-c 42 --output data/raw
-
-uv run python -m collection.intervention_logger remove warm-left \
-  --experiment-id E02 --output data/raw
+uv run python -m serial.tools.list_ports
+uv run python -m collection.serial_reader --port /dev/cu.usbmodemXXXX \
+  --experiment-id BENCH01 --duration 60 --split calibration
 ```
 
-Select the actual port (e.g. with `uv run python -m serial.tools.list_ports`).
-The collector closes the port on exit, and completed CSV rows remain on disk.
-Choose a fresh experiment ID every time; metadata cannot be overwritten.
+The new default output folder is `data/raw/mega2560`. Existing legacy recordings
+are left untouched. A protocol example, not a physical measurement:
 
-## Physical setup
+```json
+{"timestamp_ms":2000,"readings":{"S1":{"raw_value":22,"valid":true},"S2":{"raw_value":512,"valid":true},"S3":{"raw_value":498,"valid":true}}}
+```
 
-1. Build the 40 × 30 × 20 cm chamber; seal bottles to contain water.
-2. Co-locate the sensors for 10 minutes and estimate relative offsets before
-   placing them at 10 cm height. Relative calibration does not establish absolute
-   temperature accuracy.
-3. Mount S1=(8,24), S2=(8,6), S3=(32,24), S4=(32,6) cm. The coordinate origin is
-   the bottom left when viewing the chamber from above.
-4. If available, enable S5=(20,15) as `validation` and S6 outside the chamber as
-   `ambient`. Keep S5 excluded from reconstruction and parameter fitting.
-5. Introduce a sealed warm bottle at (8,15) cm, then verify a measurable response
-   before committing to the full experiment schedule. Record actual intervention
-   time and source temperature. The bottles cool/warm over time; the simple
-   simulator's fixed-temperature source is an approximation.
+The firmware's `valid` flag describes whether a raw read succeeded. Python also
+requires a confirmed conversion and an in-range Celsius value before the stored
+observation is valid for temperature modeling. Thus an analog raw count can be
+present while `temperature_c` is NaN and `valid` is false. Raw counts survive
+conversion failures. DHT11 failed reads emit null rather than a substitute value.
 
-Use only measured experiments to make physical accuracy claims. Accelerated mock
-data use a simulation clock and must not be mixed with wall-clock interventions.
+The collector anchors device uptime to the experiment's UTC start. Intervention
+timestamps use that same clock. Boot noise/partial lines are handled; a device
+clock reset requires a new experiment ID. Hardware and conversion configuration
+are snapshotted in experiment metadata and remain immutable.
+
+## Ten-minute relative calibration
+
+1. Confirm both analog formulas in YAML using the exact module revision/parts
+   and divider arrangement. Confirm the ADC reference/supply relationship.
+2. Co-locate all three sensors on the bench, away from bottles, direct touch and
+   strong drafts. No chamber coordinates are needed for this step.
+3. Start a **fresh** run after updating conversion configuration. Old run metadata
+   retains its original unconfirmed formulas; this tool does not reinterpret it.
+4. Collect slightly longer than ten minutes, explicitly declaring co-location:
+
+```bash
+uv run python -m collection.serial_reader --port /dev/cu.usbmodemXXXX \
+  --experiment-id CAL01 --duration 620 --split calibration --colocated
+uv run python -m collection.calibrate_sensors --experiment-id CAL01 --reference S1
+```
+
+The report is `artifacts/sensor_calibration.yaml`. It requires at least ten
+minutes of common valid readings and 80% paired sample coverage. It accepts only
+declared co-located experiments in the `calibration` split; validation/test runs
+cannot fit offsets. It accounts for any offsets already applied during capture:
+
+```text
+recommended_offset = recorded_offset + mean(reference_corrected - sensor_corrected)
+```
+
+Review the report. To apply measured recommendations to a sensor YAML:
+
+```bash
+uv run python -m collection.calibrate_sensors --experiment-id CAL01 --reference S1 \
+  --apply-to config/sensors.yaml
+```
+
+Application checks sensor identity, conversion parameters and the original
+offsets, and refuses mock reports or implausibly large corrections. This is
+relative alignment: the DHT11's published ±2°C accuracy and 1°C sensitivity do
+not make it an absolute reference. Offsets do not correct response lag or slopes.
+
+## Then build the chamber
+
+Build the 40 × 30 × 20 cm chamber and mount all probes at 10 cm height. Measure
+their x/y positions from the lower-left in top view, update YAML and set
+`coordinates_confirmed: true`. Record actual bottle positions and initial source
+temperatures. Verify a measurable warm response before the full experiment plan.
+Three heterogeneous sensors provide sparse coverage; keep measured results
+separate from mock/simulated data, and never label interpolated fields as truth.

@@ -1,7 +1,41 @@
+# Coordinates below are for mock development. Measure positions before physical modeling.
 sensors:
-  - {sensor_id: S1, x_cm: 8, y_cm: 24, role: input}
-  - {sensor_id: S2, x_cm: 8, y_cm: 6, role: input}
-  - {sensor_id: S3, x_cm: 32, y_cm: 24, role: input}
-  - {sensor_id: S4, x_cm: 32, y_cm: 6, role: input}
-  - {sensor_id: S5, x_cm: 20, y_cm: 15, role: validation, enabled: false}
-  - {sensor_id: S6, x_cm: 0, y_cm: 0, role: ambient, enabled: false}
+  - sensor_id: S1
+    sensor_type: dht11
+    pin: D2
+    x_cm: 8.0
+    y_cm: 24.0
+    z_cm: 10.0
+    coordinates_confirmed: false
+    offset_c: 0.0
+    role: input
+    conversion: {kind: celsius, confirmed: true, raw_unit: celsius, min_temperature_c: 0.0, max_temperature_c: 50.0}
+  - sensor_id: S2
+    sensor_type: grove_analog_temperature
+    pin: A0
+    x_cm: 8.0
+    y_cm: 6.0
+    z_cm: 10.0
+    coordinates_confirmed: false
+    offset_c: 0.0
+    role: input
+    conversion:
+      kind: ntc_beta
+      confirmed: false
+      raw_unit: adc_count
+      adc_max: 1023
+      series_resistor_ohm: null
+      nominal_resistance_ohm: null
+      nominal_temperature_c: 25.0
+      beta_k: null
+      divider: null
+  - sensor_id: S3
+    sensor_type: keyes_analog_thermistor
+    pin: A1
+    x_cm: 32.0
+    y_cm: 24.0
+    z_cm: 10.0
+    coordinates_confirmed: false
+    offset_c: 0.0
+    role: input
+    conversion: {kind: unconfigured, confirmed: false, raw_unit: adc_count, adc_max: 1023}

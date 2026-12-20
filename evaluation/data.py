@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 
 from core.contracts import EXPERIMENT_COLUMNS, INTERVENTION_COLUMNS, OBSERVATION_COLUMNS
+from core.schema import normalize_interventions, normalize_observations
 
 
 def load_dataset(directory):
@@ -20,6 +21,10 @@ def load_dataset(directory):
         if not path.exists():
             raise ValueError(f"Missing {path}")
         frame = pd.read_csv(path, dtype={"experiment_id": str})
+        if name == "observations":
+            frame = normalize_observations(frame)
+        elif name == "interventions":
+            frame = normalize_interventions(frame)
         if not set(columns).issubset(frame.columns):
             raise ValueError(f"{path} must contain {columns}")
         frames.append(frame)

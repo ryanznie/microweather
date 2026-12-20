@@ -1,0 +1,21 @@
+board: arduino_mega_2560
+mcu: ATmega2560
+serial_baud: 115200
+sampling_interval_s: 2.0
+adc_bits: 10
+adc_max: 1023
+adc_reference: DEFAULT
+nominal_logic_voltage_v: 5.0
+measured_adc_reference_voltage_v: null
+chamber:
+  status: planned_not_built
+  width_cm: 40.0
+  depth_cm: 30.0
+  height_cm: 20.0
+sensor_height_cm: 10.0
+coordinates_status: unconfirmed_mock_placeholders
+default_data_directory: data/raw/mega2560
+sensor_connections:
+  S1: {module: Grove DHT11 temperature/humidity, pin: D2}
+  S2: {module: Grove analog temperature, pin: A0, revision: null}
+  S3: {module: Keyes thermistor analog output AO, pin: A1, part_number: null}

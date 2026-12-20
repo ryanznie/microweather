@@ -1,5 +1,9 @@
 # Software validation — 20 December 2026
 
+**Historical four-sensor prototype.** These results predate the Mega 2560 /
+three-sensor update and do not describe the current configuration. See
+[VALIDATION_MEGA.md](VALIDATION_MEGA.md) for the current verification record.
+
 All results on this page come from generated data. No physical chamber readings
 have been collected, and sim-to-real transfer remains untested.
 

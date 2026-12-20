@@ -1,6 +1,6 @@
 """Validated physical configuration, shared across all data modes."""
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 import math
 
@@ -42,12 +42,19 @@ class Sensor:
     offset_c: float = 0.0
     role: str = "input"
     enabled: bool = True
+    sensor_type: str = "temperature_c"
+    pin: str | None = None
+    z_cm: float = 10.0
+    coordinates_confirmed: bool = True
+    conversion: dict = field(default_factory=lambda: {"kind": "celsius", "confirmed": True})
 
     def __post_init__(self):
-        if not self.sensor_id or not all(math.isfinite(v) for v in (self.x_cm, self.y_cm, self.offset_c)):
+        if not self.sensor_id or not all(math.isfinite(v) for v in (self.x_cm, self.y_cm, self.offset_c, self.z_cm)):
             raise ValueError("Sensors need an ID and finite coordinates/offset")
         if self.role not in {"input", "validation", "ambient"}:
             raise ValueError("Unknown sensor role")
+        if not isinstance(self.conversion, dict) or not isinstance(self.coordinates_confirmed, bool):
+            raise ValueError("Sensor conversion must be a mapping and coordinates_confirmed a boolean")
 
 
 def load_environment(path=None) -> Environment:
@@ -65,4 +72,9 @@ def load_sensors(path=None, include_disabled=False) -> list[Sensor]:
 
 def load_models_config(path=None) -> dict:
     with Path(path or ROOT / "config/models.yaml").open() as handle:
+        return yaml.safe_load(handle)
+
+
+def load_hardware_config(path=None) -> dict:
+    with Path(path or ROOT / "config/hardware.yaml").open() as handle:
         return yaml.safe_load(handle)
