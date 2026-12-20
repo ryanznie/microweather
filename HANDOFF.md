@@ -166,6 +166,38 @@ setups differ (ice distance, pilot timing approximate). The bagged-sensor cycle
 worse than persistence when used as the test set. Outputs are in
 `artifacts/dht11_test_A2/` and `artifacts/dht11_test_pilot/` (ignored by Git).
 
+## Ablation study and model comparison
+
+[ablation_dht11.py](ablation_dht11.py) scores every variant on the same test
+windows (60 s history available) in both cycle directions; stochastic models
+use 5 seeds. Mean MAE (°C) over both directions and all horizons:
+
+| Variant | MAE |
+| --- | ---: |
+| Persistence | 0.768 |
+| Linear trend (28 s slope) | 0.225 |
+| Ridge, current features | 0.247 |
+| Ridge + absolute temperature | 0.220 |
+| Ridge, 58 s history | 0.214 |
+| Ridge + ice-present flag | 0.287 |
+| MLP (16) / (64,64) / early-stop | 0.308 / 0.417 / 0.317 |
+| kNN / random forest / gradient boosting / LSTM (32) | 0.49 / 0.56 / 0.55 / 0.54 |
+
+Independent review (December 20, 2026) conclusions:
+
+- No train/test leakage; windows, offsets, slopes, scalers and baselines are correct.
+- Ridge is statistically tied with the linear trend, not better. Plain ridge is
+  significantly worse than the trend for A2 → pilot (+0.038 °C, block-bootstrap 95 % CI
+  0.019–0.057). The +absolute-temp and 58 s variants have CIs that include zero
+  and were chosen after seeing test scores.
+- Non-linear models are not underfit (LSTM train MAE is below ridge's); they
+  overfit ~200 overlapping windows and cannot extrapolate: 51 % of A2's 60 s
+  changes lie outside the pilot training range.
+- The ice flag is nearly a run identifier with one cycle per side.
+
+Defensible claim: a single-DHT11 forecast beats persistence by about 3× at 10–60 s;
+no learned model yet beats a linear-trend extrapolation.
+
 ## Next work
 
 Updated priority after the A2 result: record one or two more cycles with the

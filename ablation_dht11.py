@@ -36,7 +36,7 @@ A2 = ["ICE_CYCLE_A2_20261220_164253"]
 DIRECTIONS = {"pilot->A2": (PILOT, A2), "A2->pilot": (A2, PILOT)}
 OFFSETS = [int(h / INTERVAL_S) for h in HORIZONS_S]
 H_MAX = 30  # 60 s of history: defines the shared set of scored timestamps
-HISTORY = {"10s": 6, "30s": 15, "60s": 30}
+HISTORY = {"10s": 6, "30s": 15, "60s": 30}  # samples; spans are 10 s, 28 s, 58 s
 SEEDS = range(5)
 
 

@@ -1,6 +1,6 @@
 """Single-sensor forecast for the Seeed Studio Grove DHT11 on Arduino digital pin 2 (S1).
 
-Ridge regression on the last 30 seconds of S1 readings relative to the current
+Ridge regression on the last 15 S1 readings (28 s of history at 2 s spacing) relative to the current
 reading, plus 10 s and 30 s slopes. With --ice-feature it also gets an
 "ice present now" flag read from each run's *.note.json. For each horizon
 (10, 30, 60 s) the model predicts the change from the current reading.
@@ -9,8 +9,11 @@ Splits are whole cycles, so no ice cycle appears in both train and test. Default
 train on the pilot cooling + its recovery (one cycle), test on the later cycle.
 
     .venv/Scripts/python.exe train_dht11.py
-    .venv/Scripts/python.exe train_dht11.py --train BOX_ICE_CYCLE_20261220_160411 --test BOX_ICE_PILOT_20261220_152801 BOX_RECOVERY_20261220_153434
-    .venv/Scripts/python.exe train_dht11.py --ice-feature --final --train <all good runs>
+    .venv/Scripts/python.exe train_dht11.py --train ICE_CYCLE_A2_20261220_164253 --test BOX_ICE_PILOT_20261220_152801 BOX_RECOVERY_20261220_153434
+    .venv/Scripts/python.exe train_dht11.py --final --train BOX_ICE_PILOT_20261220_152801 BOX_RECOVERY_20261220_153434 ICE_CYCLE_A2_20261220_164253
+
+Only --final saves a model (ridge_dht11.pkl + training.json); evaluation runs
+write metrics.csv and evaluation.json, so they never overwrite a final model.
 """
 
 import argparse
@@ -28,9 +31,9 @@ ROOT = Path(__file__).resolve().parent
 SENSOR = "S1"
 INTERVAL_S = 2.0
 HORIZONS_S = (10, 30, 60)
-HISTORY = 15  # samples = 30 s at 2 s
+HISTORY = 15  # samples, spanning 14 intervals = 28 s at 2 s ("30 s" in labels)
 DEFAULT_TRAIN = ["BOX_ICE_PILOT_20261220_152801", "BOX_RECOVERY_20261220_153434"]
-DEFAULT_TEST = ["BOX_ICE_CYCLE_20261220_160411"]
+DEFAULT_TEST = ["ICE_CYCLE_A2_20261220_164253"]
 
 
 def load_series(observations, experiment_id):
@@ -143,11 +146,11 @@ def main(argv=None):
     feature_desc = ("last 30 s of S1 relative to current reading + 10 s and 30 s slopes"
                     + ("; ice-present flag from run notes" if args.ice_feature else "; no ice timing"))
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    with (args.output_dir / "ridge_dht11.pkl").open("wb") as handle:
-        pickle.dump({"pipeline": model, "sensor": SENSOR, "horizons_s": HORIZONS_S,
-                     "history": HISTORY, "interval_s": INTERVAL_S,
-                     "ice_feature": args.ice_feature}, handle)
     if args.final:
+        with (args.output_dir / "ridge_dht11.pkl").open("wb") as handle:
+            pickle.dump({"pipeline": model, "sensor": SENSOR, "horizons_s": HORIZONS_S,
+                         "history": HISTORY, "interval_s": INTERVAL_S,
+                         "ice_feature": args.ice_feature}, handle)
         audit = {"sensor": "S1 Seeed Studio Grove DHT11, Arduino Mega 2560 digital pin 2",
                  "features": feature_desc, "train": args.train, "train_windows": int(len(X)),
                  "alpha": args.alpha, "note": "Final fit on all listed runs; evaluate with held-out runs separately."}
@@ -175,7 +178,7 @@ def main(argv=None):
              "train": args.train, "test": args.test,
              "train_windows": int(len(X)), "test_windows": int(len(Xt)), "alpha": args.alpha,
              "note": "Pilot result on very little real data; one cycle per side."}
-    (args.output_dir / "training.json").write_text(json.dumps(audit, indent=2) + "\n")
+    (args.output_dir / "evaluation.json").write_text(json.dumps(audit, indent=2) + "\n")
 
     print(json.dumps(audit, indent=2))
     print("\nMAE / RMSE in °C on the test runs:")
