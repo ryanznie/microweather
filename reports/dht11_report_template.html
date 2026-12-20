@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroWeather forecast results</title>
+<meta name="claude:search" content="A one-page results report for a small temperature forecasting experiment: a cardboard box cooled with ice, one sensor read every two seconds, and a model that forecasts the temperature 10, 30 and 60 seconds ahead. Navy weather-chart style with an interactive forecast-versus-actual chart, photos and a wiring diagram of the Arduino sensor setup, accuracy bars, a ten-model comparison, an ablation study with confidence intervals and the recorded runs. Also a model evaluation report or experiment write-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--band:#0e1a40;--ink:#eef1fa;--mute:#9aa6cc;--grid:#1f2c5a;--line:#2a3870;
+  --ridge:#14aeb8;--trend:#c99300;--pers:#e85a8c;--other:#4b5888;--good:#4fc1c6;--bad:#e8452c;--hi:#f7e463}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,3.6vw,48px);font-weight:800}
+h2{font-size:clamp(26px,3vw,36px);font-weight:800;max-width:30ch}
+h3{font-size:18px;font-weight:800}
+p{margin:.6em 0;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.band+.band{border-top:1px solid var(--grid)}
+.alt{background:var(--band)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{color:var(--mute);font-size:17px}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+nav{position:sticky;top:0;z-index:5;background:rgba(11,20,51,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--grid)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:6px max(5vw,16px)}
+nav a{flex:none;color:var(--mute);text-decoration:none;padding:10px 12px;border-radius:8px;font-size:14px;font-weight:500}
+nav a:hover,nav a:focus-visible{color:var(--ink);background:var(--grid);outline:none}
+nav b{flex:none;padding:10px 12px 10px 0;font-family:"Red Hat Display";font-weight:800}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr);gap:clamp(20px,3vw,48px);align-items:start}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:22px 0 6px}
+.fig b{display:block;font:800 clamp(30px,3.4vw,44px)/1 "Red Hat Display";color:var(--ridge)}
+.fig span{display:block;font-size:14px;color:var(--mute);margin-top:6px}
+.fig s{text-decoration:none;color:var(--ink)}
+.verdict{margin-top:18px;padding:14px 0 0;border-top:1px solid var(--grid);font-size:16px}
+.verdict strong{color:var(--hi)}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.ctrl span{font-size:14px;color:var(--mute);margin-right:2px}
+.chip{font:500 15px "Red Hat Text";color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;
+  min-height:40px;padding:6px 14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+.chart{position:relative}
+.chart svg{display:block;width:100%;overflow:visible}
+.chart text{fill:var(--mute);font:13px "Red Hat Text",sans-serif}
+.tip{position:absolute;pointer-events:none;background:#050b22;border:1px solid var(--line);border-radius:8px;padding:8px 10px;
+  font-size:13px;line-height:1.45;white-space:nowrap;opacity:0;transition:opacity .1s}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:8px}
+.key i{display:inline-block;width:22px;height:0;border-top:2.5px solid;vertical-align:middle;margin-right:6px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(20px,4vw,56px)}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:6px;margin-top:14px}
+.bars .grp{font-size:14px;color:var(--mute);margin:12px 0 2px}
+.row{display:grid;grid-template-columns:minmax(90px,11em) minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:15px}
+.row .tr{height:22px;border-radius:0 4px 4px 0;position:relative}
+.row .tr div{height:100%;border-radius:0 4px 4px 0}
+.row .v{font-variant-numeric:tabular-nums;text-align:right}
+.row .sp{position:absolute;top:50%;height:1px;background:var(--mute)}
+.row.me .n{color:var(--ink);font-weight:700}
+.row .n{color:var(--mute)}
+.big{font:800 clamp(40px,5vw,64px)/1 "Red Hat Display";color:var(--good)}
+.skill{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+.skill div span{display:block;font-size:14px;color:var(--mute)}
+.skill div b{font:800 32px/1.1 "Red Hat Display"}
+.abl{display:grid;gap:4px;margin-top:16px}
+.abl .h,.abl .r{display:grid;grid-template-columns:minmax(120px,15em) minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:center}
+.abl .h{font-size:14px;color:var(--mute);padding-bottom:4px}
+.abl .r{font-size:15px;min-height:34px;border-top:1px solid var(--grid)}
+.trk{position:relative;height:28px}
+.trk .z{position:absolute;top:0;bottom:0;width:1px;background:var(--mute)}
+.trk .ci{position:absolute;top:13px;height:2px;background:var(--mute);border-radius:2px}
+.trk .d{position:absolute;top:7px;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:2px solid var(--ink)}
+.trk .d.sig.better{background:var(--good);border-color:var(--good)}
+.trk .d.sig.worse{background:var(--bad);border-color:var(--bad)}
+.trk .d.tie{background:var(--bg)}
+.legend3{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:12px}
+.legend3 em{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--ink);vertical-align:-1px;margin-right:6px}
+.runs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:16px}
+@media(max-width:860px){.runs{grid-template-columns:minmax(0,1fr)}}
+.runs h3{font-size:16px}
+.runs p{font-size:14px;color:var(--mute);margin:.2em 0 .4em}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:20px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+td.num{font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:13px;border:1px solid var(--line)}
+.tag.used{border-color:var(--ridge);color:var(--ridge)}
+.hw{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);margin-top:18px;align-items:start}
+@media(max-width:860px){.hw{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border-radius:10px;background:#fff}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px}
+.sens{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.sens li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 10px;padding:10px 0;border-top:1px solid var(--grid);margin:0;max-width:none}
+.sens li>b:first-child{grid-row:span 2;font:800 22px/1.1 "Red Hat Display";color:var(--mute)}
+.sens li.ok>b:first-child{color:var(--ridge)}
+.sens li span{font-size:14px;color:var(--mute)}
+.st{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;font-size:13px;font-weight:500;border:1px solid var(--line);color:var(--mute);vertical-align:1px}
+.ok .st{border-color:var(--ridge);color:var(--ridge)}
+.pics{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.75fr) minmax(0,1fr);gap:clamp(14px,2vw,24px);margin-top:clamp(18px,3vw,32px);align-items:start}
+@media(max-width:760px){.pics{grid-template-columns:minmax(0,1fr)}}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:18px}
+@media(max-width:900px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps div{border-top:2px solid var(--ridge);padding-top:10px}
+.steps b{display:block;font-family:"Red Hat Display";font-weight:800;margin-bottom:4px}
+.steps span{font-size:14px;color:var(--mute)}
+ul{padding-left:1.1em;margin:.5em 0}
+li{margin:.35em 0;max-width:68ch}
+code{font-size:14px;background:var(--grid);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--grid)}
+  .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}
+  .stack td:empty{display:none}.figs{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px}.abl .h,.abl .r{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+  .abl .h span:first-child,.abl .r span:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.tip{transition:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav><div class="wrap"><b>MicroWeather</b><a href="#forecast">Forecast</a><a href="#hardware">Hardware</a><a href="#accuracy">Accuracy</a><a href="#models">Models</a><a href="#ablation">Ablation</a><a href="#learned">What it learned</a><a href="#data">Data</a><a href="#method">Method and limits</a></div></nav>
+
+<section class="band" id="forecast"><div class="wrap hero">
+  <div>
+    <h1>One cheap sensor forecasts the box's temperature about 3× better than “no change”</h1>
+    <p class="lede">We cooled a cardboard box with ice and read a Seeed Studio Grove DHT11 every 2 seconds. A ridge regression model looks at the last 28 seconds and forecasts 10, 30 and 60 seconds ahead. Every number here is measured on an ice cycle the model never saw.</p>
+    <div class="figs" id="figs"></div>
+    <p class="small mute">Average forecast error on cycle A2 (trained on the pilot cycle). Persistence, the “temperature stays the same” guess, in white.</p>
+    <p class="verdict" id="verdict"></p>
+  </div>
+  <div>
+    <div class="ctrl" role="group" aria-label="Forecast horizon"><span>Horizon</span><span id="hz"></span></div>
+    <div class="ctrl" role="group" aria-label="Test run"><span>Test run</span><span id="tr"></span></div>
+    <div class="chart" id="hero"><svg id="heroSvg" height="420" role="img" aria-label="Actual temperature and forecasts over time"></svg><div class="tip" id="tip"></div></div>
+    <div class="key" id="heroKey"></div>
+    <p class="small mute" id="heroNote"></p>
+  </div>
+</div></section>
+
+<section class="band alt" id="hardware"><div class="wrap">
+  <h2>The setup: an Arduino Mega, four sensors and a cardboard box</h2>
+  <p class="lede">Four temperature modules are wired to an Arduino Mega 2560, which sends a reading every 2 seconds over USB. Only one of them, the Seeed Studio Grove DHT11, gives usable temperatures today, so every result in this report comes from it.</p>
+  <div class="hw">
+    <figure><img id="img-sensors_labeled" alt="The four temperature modules, numbered 1 to 4 with labels"><figcaption>The four modules as numbered in the photo.</figcaption></figure>
+    <ul class="sens">
+      <li class="ok"><b>4</b><div><b>Seeed Studio Grove DHT11</b><em class="st">working · all results</em></div><span>Blue box with holes, white four-pin plug. Arduino digital pin 2. Steady readings to 0.1 °C.</span></li>
+      <li><b>3</b><div><b>Seeed Studio Grove Temperature Sensor v1.3</b><em class="st">unusable</em></div><span>Small board with a thermistor. Analog pin A0. Readings jump and often hit the 1023 maximum.</span></li>
+      <li><b>2</b><div><b>Keyes analog thermistor</b><em class="st">unusable</em></div><span>Red board, blue screw. Analog pin A1. Stuck near the 1023 maximum; conversion unconfirmed.</span></li>
+      <li><b>1</b><div><b>Three-pin DHT11 module</b><em class="st">no data</em></div><span>Red LED. Digital pin 3. Sends nothing; wiring to be checked.</span></li>
+    </ul>
+  </div>
+  <div class="pics">
+    <figure><img id="img-wiring" alt="Wiring diagram from the Arduino Mega pins to the four sensors through the breadboard rails"><figcaption>Wiring: 5 V and ground through the breadboard rails; analog sensors on A0 and A1, digital on D2 and D3.</figcaption></figure>
+    <figure><img id="img-kit" alt="Arduino Mega 2560 and its box with the four sensor modules on a desk"><figcaption>The kit before assembly: Arduino Mega 2560 R3 and the four modules.</figcaption></figure>
+    <figure><img id="img-grove_dht11" alt="The Grove DHT11 temperature and humidity sensor held up, wired to the Arduino"><figcaption>The Grove DHT11 (back shown, v1.2) wired in: the sensor behind every forecast.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band" id="accuracy"><div class="wrap">
+  <h2>The forecast cuts the error of “no change” by 60–80 % at every horizon</h2>
+  <p class="lede">Average error in °C, lower is better. Switch the held-out cycle to see that the result holds both ways round.</p>
+  <div class="ctrl" role="group" aria-label="Test direction"><span>Held out</span><span id="dir"></span></div>
+  <div class="grid2">
+    <div class="bars" id="hBars"></div>
+    <div>
+      <h3>Error reduction vs persistence</h3>
+      <div class="skill" id="skill"></div>
+      <p class="small mute" style="margin-top:18px">The straight-line trend, extending the last 28 s slope, scores almost the same. The model has not yet learned anything a ruler couldn't do: that needs more ice cycles.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band alt" id="models"><div class="wrap">
+  <h2>Simple beats complex with two ice cycles of data</h2>
+  <p class="lede">Ten methods scored on exactly the same test moments, averaged over both held-out cycles and all three horizons. Whiskers show how much results moved across five random starts.</p>
+  <div class="bars" id="mBars"></div>
+  <p class="small mute" style="margin-top:16px">Neural networks, the LSTM, tree models and nearest neighbours memorise the ~200 overlapping training examples and cannot forecast colder or faster changes than they were trained on. A linear model can extend a trend past anything it has seen.</p>
+</div></section>
+
+<section class="band" id="ablation"><div class="wrap">
+  <h2>Nothing we tried beats the straight-line trend for certain yet</h2>
+  <p class="lede">Each row changes one thing about the model. The dot is the change in error compared with the straight-line trend; the line is its 95 % confidence interval from a block bootstrap.</p>
+  <div class="abl" id="abl"></div>
+  <div class="legend3"><span><em style="background:var(--good);border-color:var(--good)"></em>Clearly better than the trend</span><span><em style="background:var(--bad);border-color:var(--bad)"></em>Clearly worse</span><span><em style="background:var(--bg)"></em>Tie: the interval crosses zero</span><span>Left of the centre line is better.</span></div>
+  <p class="small mute" style="margin-top:14px">Adding the actual temperature or a longer 58 s history leans better (the box warms more slowly as it nears room temperature) but stays within noise. The ice-present flag hurts: the ice sat closer to the sensor in A2, so its effect did not carry over.</p>
+</div></section>
+
+<section class="band alt" id="learned"><div class="wrap grid2">
+  <div>
+    <h2>The model is a careful trend extender</h2>
+    <p class="lede">Weights of the final model, trained on all three good runs. Inputs are scaled alike, so a larger weight moves the forecast more.</p>
+    <div class="chart" id="wChart"><svg id="wSvg" height="320" role="img" aria-label="Model weight on each past reading"></svg></div>
+    <div class="key" id="wKey"></div>
+  </div>
+  <div>
+    <h3>How to read it</h3>
+    <ul>
+      <li>Each past reading is measured relative to now. Weights grow with the horizon: the further ahead, the more the recent change is extended.</li>
+      <li>Together the weights mean “keep going the way it is going, a little slower”. That is why the model and a straight-line trend score alike.</li>
+      <li>The 14 past readings move together, so single weights wobble. Read the overall shape.</li>
+    </ul>
+    <h3 style="margin-top:18px">Weight on the rates of change</h3>
+    <div class="bars" id="rBars"></div>
+  </div>
+</div></section>
+
+<section class="band" id="data"><div class="wrap">
+  <h2>Two ice cycles, 460 examples, one working sensor</h2>
+  <p class="lede">Everything above comes from three recorded runs that make up two ice cycles. Three other runs were recorded but left out, for the reasons in the table.</p>
+  <div class="runs" id="runs"></div>
+  <div class="scroll"><table class="stack" id="runTable"><thead><tr><th>Run</th><th>Status</th><th>Length</th><th>Start</th><th>Lowest</th><th>End</th><th>Note</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<section class="band alt" id="method"><div class="wrap">
+  <h2>How the forecast works, and what it can't claim yet</h2>
+  <div class="steps">
+    <div><b>Record</b><span>The Grove DHT11 on Arduino Mega 2560 digital pin 2 is read every 2 s while ice cools the box and it warms back up.</span></div>
+    <div><b>Window</b><span>Every 2 s, the last 15 readings (28 s) become one example, paired with the temperature 10, 30 and 60 s later.</span></div>
+    <div><b>Features</b><span>Each past reading relative to now, plus the 10 s and 28 s rates of change.</span></div>
+    <div><b>Ridge model</b><span>A linear model with a penalty on large weights predicts the change at each horizon.</span></div>
+    <div><b>Test</b><span>Train on one ice cycle, score on the other, both ways, against persistence and a straight-line trend.</span></div>
+  </div>
+  <div class="grid2" style="margin-top:28px">
+    <div>
+      <h3>Why these choices</h3>
+      <ul>
+        <li><b>Ridge regression:</b> about 460 examples are too few for a neural network. A linear model can't memorise them and can extend a trend beyond its training range.</li>
+        <li><b>Predicting the change:</b> works whatever temperature the box starts at.</li>
+        <li><b>Whole-cycle splits:</b> neighbouring examples overlap, so a random split would leak the test cycle into training.</li>
+        <li><b>Confidence intervals:</b> a moving-block bootstrap with 60 s blocks shows which differences are real.</li>
+        <li><b>Independent review:</b> found no train/test leakage; two bugs were found and fixed.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Limits</h3>
+      <ul>
+        <li><b>Two ice cycles:</b> one trains and one tests in each direction.</li>
+        <li><b>Setups differ:</b> the ice was closer in A2, and the pilot's ice time is approximate. A2's ice removal (about 345 s) is estimated from the curve.</li>
+        <li><b>One working sensor:</b> the Grove analog sensor (A0) and the red Keyes thermistor (A1) give clipped readings, and the three-pin DHT11 (D3) sends nothing, so there is no spatial forecast yet.</li>
+      </ul>
+      <h3 style="margin-top:18px">Next</h3>
+      <p>Record three to five more ice cycles with the A2 setup and exact ice times, then rebuild this report. More cycles give the ice timing and the complex models a real chance to beat the trend.</p>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap" id="foot"></div></footer>
+
+<script>
+{
+const D = /*__DATA__*/null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const M = {ridge:{name:"Our model",color:"--ridge",dash:""}, trend:{name:"Straight-line trend",color:"--trend",dash:"7 5"},
+           persistence:{name:"Persistence",color:"--pers",dash:"2 5"}};
+const H = D.horizons, f2 = v => v.toFixed(2), f3 = v => v.toFixed(3);
+const runById = Object.fromEntries(D.runs.map(r => [r.id, r]));
+const state = {h: 1, test: "ICE_CYCLE_A2_20261220_164253", dir: "pilot_to_a2"};
+
+function chips(el, items, cur, onPick) {
+  el.innerHTML = items.map(([v, label]) => `<button class="chip" aria-pressed="${v === cur}" data-v="${esc(v)}">${esc(label)}</button>`).join("");
+  el.onclick = e => { const b = e.target.closest("button"); if (b) onPick(b.dataset.v); };
+}
+function scale(d0, d1, r0, r1) { return v => r0 + (v - d0) / (d1 - d0 || 1) * (r1 - r0); }
+function ticks(lo, hi, n) {
+  const step0 = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(step0)), step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+function path(xs, ys, X, Y) {
+  let d = "", pen = false;
+  xs.forEach((x, i) => { const y = ys[i]; if (y == null || Number.isNaN(y)) { pen = false; return; } d += (pen ? "L" : "M") + X(x).toFixed(1) + "," + Y(y).toFixed(1); pen = true; });
+  return d;
+}
+function axes(svg, X, Y, xt, yt, w, h, m, xl, yl, ys = v => v) {
+  let g = "";
+  yt.forEach(v => g += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${ys(v)}</text>`);
+  xt.forEach(v => g += `<text x="${X(v)}" y="${h - m.b + 18}" text-anchor="middle">${v}</text>`);
+  g += `<text x="${(m.l + w - m.r) / 2}" y="${h - 4}" text-anchor="middle">${esc(xl)}</text>`;
+  g += `<text transform="translate(12 ${(m.t + h - m.b) / 2}) rotate(-90)" text-anchor="middle">${esc(yl)}</text>`;
+  return g;
+}
+
+/* ---------- hero chart ---------- */
+function hero() {
+  const svg = $("heroSvg"), w = svg.clientWidth, h = 420, m = {l: 50, r: 118, t: 16, b: 44};
+  const run = runById[state.test], T = D.tests[state.test], j = state.h, hz = H[j];
+  const xsA = run.series.map((_, i) => i * 2), xsF = T.t.map(t => t + hz);
+  const all = run.series.filter(v => v != null).concat(...Object.keys(M).map(k => T[k][j]));
+  const lo = Math.floor(Math.min(...all) - .3), hi = Math.ceil(Math.max(...all) + .3), xmax = xsA[xsA.length - 1];
+  const X = scale(0, xmax, m.l, w - m.r), Y = scale(lo, hi, h - m.b, m.t);
+  let g = axes(svg, X, Y, ticks(0, xmax, w < 500 ? 4 : 8), ticks(lo, hi, 5), w, h, m, "Seconds since recording started", "Temperature (°C)");
+  [["ice_in", "ice in"], ["ice_out", "ice out (est.)"]].forEach(([k, l]) => { const v = run[k]; if (v != null && v > 0) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${h - m.b}" stroke="var(--mute)" stroke-dasharray="3 4"/><text x="${X(v) + 5}" y="${m.t + 12}">${l}</text>`; });
+  if (run.ice_in === 0) g += `<text x="${m.l + 5}" y="${m.t + 12}">ice in</text>`;
+  g += `<path d="${path(xsA, run.series, X, Y)}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+  const ends = [{y: run.series[run.series.length - 1], label: "Actual", color: "var(--ink)"}];
+  for (const [k, s] of Object.entries(M)) {
+    g += `<path d="${path(xsF, T[k][j], X, Y)}" fill="none" stroke="var(${s.color})" stroke-width="2.2" stroke-dasharray="${s.dash}" stroke-linecap="round"/>`;
+    ends.push({y: T[k][j][T[k][j].length - 1], label: s.name.replace("Straight-line trend", "Trend"), color: `var(${s.color})`, x: xsF[xsF.length - 1]});
+  }
+  ends.sort((a, b) => Y(a.y) - Y(b.y)); let last = -99;
+  ends.forEach(e => { let y = Math.max(Y(e.y) + 4, last + 15); last = y; g += `<text x="${w - m.r + 8}" y="${y}" style="fill:${e.color};font-weight:700">${esc(e.label)}</text>`; });
+  g += `<line id="xh" y1="${m.t}" y2="${h - m.b}" stroke="var(--mute)" opacity="0"/><rect x="${m.l}" y="${m.t}" width="${w - m.l - m.r}" height="${h - m.t - m.b}" fill="transparent" id="hit"/>`;
+  svg.innerHTML = g;
+  const tip = $("tip"), xh = svg.querySelector("#xh");
+  svg.querySelector("#hit").onpointermove = e => {
+    const px = e.offsetX, t = Math.round((px - m.l) / (w - m.l - m.r) * xmax / 2) * 2;
+    const ia = t / 2, i = T.t.indexOf(t - hz);
+    xh.setAttribute("x1", X(t)); xh.setAttribute("x2", X(t)); xh.setAttribute("opacity", 1);
+    let rows = `<b>${t} s</b><br>Actual: ${run.series[ia] != null ? run.series[ia].toFixed(1) + " °C" : "—"}`;
+    for (const [k, s] of Object.entries(M)) if (i >= 0) rows += `<br><span style="color:var(${s.color})">${s.name}</span>: ${f2(T[k][j][i])} °C`;
+    if (i < 0) rows += `<br><span class="mute">No ${hz} s forecast for this moment</span>`;
+    tip.innerHTML = rows; tip.style.opacity = 1;
+    tip.style.left = Math.min(px + 14, w - tip.offsetWidth - 4) + "px"; tip.style.top = Math.max(e.offsetY - 40, 0) + "px";
+  };
+  svg.querySelector("#hit").onpointerleave = () => { tip.style.opacity = 0; xh.setAttribute("opacity", 0); };
+  const err = k => T[k][j].reduce((s, v, i) => s + Math.abs(v - run.series[T.t[i] / 2 + hz / 2]), 0) / T.t.length;
+  $("heroNote").textContent = `Each forecast is drawn at the moment it was forecasting, so a perfect forecast sits on the white line. ` +
+    `${run.name}, ${hz} s ahead, trained on ${T.trained_on.join(" + ")}: our model ${f2(err("ridge"))} °C, trend ${f2(err("trend"))} °C, persistence ${f2(err("persistence"))} °C average error.`;
+}
+function drawHeroControls() {
+  chips($("hz"), H.map((h, i) => [String(i), `${h} s ahead`]), String(state.h), v => { state.h = +v; drawHeroControls(); hero(); });
+  chips($("tr"), Object.keys(D.tests).map(id => [id, runById[id].name]), state.test, v => { state.test = v; drawHeroControls(); hero(); });
+}
+$("heroKey").innerHTML = `<span><i style="border-color:var(--ink)"></i>Actual</span>` + Object.values(M).map(s => `<span><i style="border-color:var(${s.color});border-top-style:${s.dash ? (s.dash.startsWith("2") ? "dotted" : "dashed") : "solid"}"></i>${s.name}</span>`).join("");
+
+/* ---------- headline figures ---------- */
+{
+  const a = D.directions.pilot_to_a2.mae, b = D.directions.a2_to_pilot.mae;
+  $("figs").innerHTML = H.map((h, j) => `<div class="fig"><b>${f2(a.ridge[j])}°</b><span>${h} s ahead<br><s>vs ${f2(a.persistence[j])}°</s></span></div>`).join("");
+  const mean = v => v.reduce((s, x) => s + x, 0) / v.length;
+  const xa = mean(a.persistence) / mean(a.ridge), xb = mean(b.persistence) / mean(b.ridge);
+  $("verdict").innerHTML = `<strong>${xa.toFixed(1)}× and ${xb.toFixed(1)}× more accurate</strong> than persistence in the two test directions. It ties a straight-line trend (${f3(mean(a.trend))} vs ${f3(mean(a.ridge))} °C on A2).`;
+}
+
+/* ---------- accuracy ---------- */
+function accuracy() {
+  const d = D.directions[state.dir], mae = d.mae, max = Math.max(...mae.persistence);
+  $("hBars").innerHTML = H.map((h, j) => `<div class="grp">${h} s ahead</div>` + ["persistence", "trend", "ridge"].map(k =>
+    `<div class="row ${k === "ridge" ? "me" : ""}"><span class="n">${M[k].name}</span><span class="tr"><div style="width:${mae[k][j] / max * 100}%;background:var(${M[k].color})"></div></span><span class="v">${f2(mae[k][j])}</span></div>`).join("")).join("");
+  $("skill").innerHTML = H.map((h, j) => `<div><span>${h} s ahead</span><b style="color:var(--ridge)">−${Math.round(100 * (1 - mae.ridge[j] / mae.persistence[j]))} %</b><span>trend −${Math.round(100 * (1 - mae.trend[j] / mae.persistence[j]))} %</span></div>`).join("");
+  chips($("dir"), [["pilot_to_a2", "Cycle A2"], ["a2_to_pilot", "Pilot cycle"]], state.dir, v => { state.dir = v; accuracy(); });
+}
+
+/* ---------- models ---------- */
+if (D.models) {
+  const max = Math.max(...D.models.map(m => m.mae + m.spread));
+  const col = {ridge: "--ridge", linear_trend_30s: "--trend", persistence: "--pers"};
+  $("mBars").innerHTML = D.models.map(m => {
+    const c = col[m.key] || "--other", s = m.spread > 0.002 ? `<span class="sp" style="left:${(m.mae - m.spread) / max * 100}%;width:${2 * m.spread / max * 100}%"></span>` : "";
+    return `<div class="row ${m.key === "ridge" ? "me" : ""}"><span class="n">${esc(m.name)}</span><span class="tr"><div style="width:${m.mae / max * 100}%;background:var(${c})"></div>${s}</span><span class="v">${f2(m.mae)}</span></div>`;
+  }).join("");
+} else $("mBars").innerHTML = `<p class="mute">Run <code>ablation_dht11.py</code>, then rebuild this report.</p>`;
+
+/* ---------- ablation ---------- */
+if (D.ablation) {
+  const lim = 0.22, P = v => (Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim) * 100;
+  const cell = c => c ? `<span class="trk"><span class="z" style="left:50%"></span><span class="ci" style="left:${P(c.lo)}%;width:${P(c.hi) - P(c.lo)}%"></span><span class="d ${c.verdict === "tie" ? "tie" : "sig " + c.verdict}" style="left:${P(c.d)}%" title="${c.d >= 0 ? "+" : ""}${f3(c.d)} °C vs trend, 95 % CI ${f3(c.lo)} to ${f3(c.hi)}: ${esc(c.verdict)}"></span></span>` : "<span></span>";
+  $("abl").innerHTML = `<div class="h"><span></span><span>Test on cycle A2 · better ← → worse</span><span>Test on pilot cycle · better ← → worse</span></div>` +
+    D.ablation.map(a => `<div class="r"><span>${esc(a.name)}</span>${cell(a.pilot_to_a2)}${cell(a.a2_to_pilot)}</div>`).join("");
+} else $("abl").innerHTML = `<p class="mute">Run <code>ablation_dht11.py</code>, then rebuild this report.</p>`;
+
+/* ---------- weights ---------- */
+const WC = ["#7fd6db", "#14aeb8", "#0b6f76"];
+function weights() {
+  const svg = $("wSvg"), w = svg.clientWidth, h = 320, m = {l: 54, r: 16, t: 12, b: 44}, W = D.weights;
+  const all = W.lags.flat(), lo = Math.min(0, ...all), hi = Math.max(0, ...all), pad = (hi - lo) * .1;
+  const X = scale(W.lag_seconds[0], W.lag_seconds[W.lag_seconds.length - 1], m.l, w - m.r), Y = scale(lo - pad, hi + pad, h - m.b, m.t);
+  let g = axes(svg, X, Y, W.lag_seconds.filter((_, i) => i % 2 === 0), ticks(lo - pad, hi + pad, 5), w, h, m, "Reading taken this many seconds ago", "Weight", v => v.toFixed(2));
+  g += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--mute)"/>`;
+  W.lags.forEach((ys, j) => {
+    g += `<path d="${path(W.lag_seconds, ys, X, Y)}" fill="none" stroke="${WC[j]}" stroke-width="2"/>`;
+    g += ys.map((y, i) => `<circle cx="${X(W.lag_seconds[i])}" cy="${Y(y)}" r="4" fill="${WC[j]}" stroke="var(--bg)" stroke-width="1.5"><title>${H[j]} s forecast, reading at ${W.lag_seconds[i]} s: ${y >= 0 ? "+" : ""}${f3(y)}</title></circle>`).join("");
+  });
+  svg.innerHTML = g;
+}
+$("wKey").innerHTML = H.map((h, j) => `<span><i style="border-color:${WC[j]}"></i>${h} s forecast</span>`).join("");
+{
+  const R = D.weights.rates, max = Math.max(...R.flat().map(Math.abs));
+  $("rBars").innerHTML = ["10 s rate", "28 s rate"].map((l, k) => `<div class="grp">${l}</div>` + H.map((h, j) =>
+    `<div class="row"><span class="n">${h} s forecast</span><span class="tr"><div style="width:${Math.abs(R[j][k]) / max * 100}%;background:${WC[j]}"></div></span><span class="v">${R[j][k] >= 0 ? "+" : ""}${f2(R[j][k])}</span></div>`).join("")).join("");
+}
+
+/* ---------- runs ---------- */
+const RC = {"BOX_ICE_PILOT_20261220_152801": "#9887ef", "BOX_RECOVERY_20261220_153434": "#0aac23", "ICE_CYCLE_A2_20261220_164253": "#e85a8c"};
+const used = D.runs.filter(r => r.status === "used");
+$("runs").innerHTML = used.map(r => `<div><h3>${esc(r.name)}</h3><p>${r.start}° → lowest ${r.min}° → ${r.end}° · ${Math.round(r.seconds / 60 * 10) / 10} min</p><div class="chart"><svg id="sp-${esc(r.id)}" height="150" role="img" aria-label="${esc(r.name)} temperature"></svg></div></div>`).join("");
+function runsDraw() {
+  const lo = Math.floor(Math.min(...used.flatMap(r => r.series.filter(v => v != null)))), hi = Math.ceil(Math.max(...used.flatMap(r => r.series.filter(v => v != null))));
+  const xmax = Math.max(...used.map(r => r.seconds));
+  used.forEach(r => {
+    const svg = document.getElementById("sp-" + r.id), w = svg.clientWidth, h = 150, m = {l: 34, r: 8, t: 8, b: 26};
+    const X = scale(0, xmax, m.l, w - m.r), Y = scale(lo, hi, h - m.b, m.t);
+    let g = "";
+    ticks(lo, hi, 3).forEach(v => g += `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}°</text>`);
+    ticks(0, xmax, 4).forEach(v => g += `<text x="${X(v)}" y="${h - 6}" text-anchor="middle">${v}s</text>`);
+    [["ice_in", "ice in"], ["ice_out", "ice out"]].forEach(([k, l]) => { const v = r[k]; if (v != null && v > 0) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${h - m.b}" stroke="var(--mute)" stroke-dasharray="3 4"/><text x="${X(v) + 4}" y="${m.t + 10}">${l}</text>`; });
+    g += `<path d="${path(r.series.map((_, i) => i * 2), r.series, X, Y)}" fill="none" stroke="${RC[r.id] || "var(--ridge)"}" stroke-width="2"/>`;
+    svg.innerHTML = g;
+  });
+}
+document.querySelector("#runTable tbody").innerHTML = D.runs.map(r => `<tr><td>${esc(r.name)}</td><td><span class="tag ${r.status === "used" ? "used" : ""}">${esc(r.status)}</span></td><td class="num">${r.seconds} s</td><td class="num">${r.start} °C</td><td class="num">${r.min} °C</td><td class="num">${r.end} °C</td><td>${esc(r.note)}</td></tr>`).join("");
+
+for (const [k, uri] of Object.entries(D.images || {})) { const im = document.getElementById("img-" + k); if (im) im.src = uri; }
+$("foot").innerHTML = `Built ${esc(D.built.date)} from commit <code>${esc(D.built.commit)}</code> of the MicroWeather repository. Sensor: Seeed Studio Grove DHT11 on Arduino Mega 2560 digital pin 2. ` +
+  `Training windows: ${D.directions.pilot_to_a2.train_windows} (pilot) and ${D.directions.a2_to_pilot.train_windows} (A2); final model ${D.weights.windows}. Rebuild with <code>python report_dht11.py</code> after recording new cycles.`;
+
+drawHeroControls(); accuracy();
+const draw = () => { hero(); weights(); runsDraw(); };
+const ro = new ResizeObserver(draw); ro.observe(document.body);
+}
+</script>
+</body>
+</html>
