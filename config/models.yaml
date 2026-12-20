@@ -1,0 +1,4 @@
+seed: 42
+horizons_s: [10, 30, 60]
+history_snapshots: 15
+ridge_alpha: 10.0

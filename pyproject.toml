@@ -1,0 +1,28 @@
+[project]
+name = "microweather"
+version = "0.1.0"
+description = "A mock-first miniature chamber temperature forecasting laboratory"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=2.1",
+  "scipy>=1.14",
+  "pandas>=2.2",
+  "PyYAML>=6.0",
+  "pyserial>=3.5",
+  "scikit-learn>=1.6",
+  "streamlit>=1.68",
+  "plotly>=5.24",
+]
+
+[project.optional-dependencies]
+neural = ["torch>=2.6"]
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

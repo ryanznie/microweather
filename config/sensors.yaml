@@ -1,0 +1,7 @@
+sensors:
+  - {sensor_id: S1, x_cm: 8, y_cm: 24, role: input}
+  - {sensor_id: S2, x_cm: 8, y_cm: 6, role: input}
+  - {sensor_id: S3, x_cm: 32, y_cm: 24, role: input}
+  - {sensor_id: S4, x_cm: 32, y_cm: 6, role: input}
+  - {sensor_id: S5, x_cm: 20, y_cm: 15, role: validation, enabled: false}
+  - {sensor_id: S6, x_cm: 0, y_cm: 0, role: ambient, enabled: false}

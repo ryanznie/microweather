@@ -1,0 +1,10 @@
+width_cm: 40.0
+height_cm: 30.0
+nx: 32
+ny: 32
+alpha_cm2_s: 0.12
+heat_loss_per_s: 0.001
+ambient_temp_c: 22.0
+dt_s: 0.5
+source_coupling_per_s: 0.025
+sampling_interval_s: 2.0
