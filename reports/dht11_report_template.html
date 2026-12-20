@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MicroWeather forecast results</title>
-<meta name="claude:search" content="A one-page results report for a small temperature forecasting experiment: a cardboard box cooled with ice, one sensor read every two seconds, and a model that forecasts the temperature 10, 30 and 60 seconds ahead. Navy weather-chart style with an interactive forecast-versus-actual chart, photos and a wiring diagram of the Arduino sensor setup, accuracy bars, a ten-model comparison, an ablation study with confidence intervals and the recorded runs. Also a model evaluation report or experiment write-up.">
+<meta name="claude:search" content="A one-page results report for a small temperature forecasting experiment: a cardboard box cooled with ice, one sensor read every two seconds, and a model that forecasts the temperature 10, 30 and 60 seconds ahead. Navy weather-chart style with an interactive forecast-versus-actual chart, an animated replay of an ice cycle with forecasts running ahead of the live reading, photos and a wiring diagram of the Arduino sensor setup, accuracy bars, a ten-model comparison, an ablation study with confidence intervals and the recorded runs. Also a model evaluation report or experiment write-up.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
@@ -106,6 +106,21 @@ figcaption{font-size:14px;color:var(--mute);margin-top:8px}
 .ok .st{border-color:var(--ridge);color:var(--ridge)}
 .pics{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.75fr) minmax(0,1fr);gap:clamp(14px,2vw,24px);margin-top:clamp(18px,3vw,32px);align-items:start}
 @media(max-width:760px){.pics{grid-template-columns:minmax(0,1fr)}}
+.deep{background:#070e26}
+.rp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(18px,3vw,40px);margin-top:18px;align-items:center}
+@media(max-width:860px){.rp{grid-template-columns:minmax(0,1fr)}}
+#boxSvg{display:block;width:100%;height:auto}
+#boxSvg text{font:600 13px "Red Hat Text",sans-serif}
+.rpbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:16px}
+.play{font:700 16px "Red Hat Text";min-width:110px;min-height:44px;border-radius:999px;border:0;background:var(--ridge);color:#04121a;cursor:pointer}
+.play:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+#scrub{flex:1 1 220px;accent-color:var(--ridge);height:44px;font-size:16px}
+.reads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}
+@media(max-width:700px){.reads{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.reads div span{display:block;font-size:13px;color:var(--mute)}
+.reads div b{font:800 clamp(22px,2.4vw,30px)/1.15 "Red Hat Display";font-variant-numeric:tabular-nums}
+.reads small{display:block;font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){#iceG{transition:none!important}}
 .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:18px}
 @media(max-width:900px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
@@ -125,7 +140,7 @@ footer{color:var(--mute);font-size:14px}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<nav><div class="wrap"><b>MicroWeather</b><a href="#forecast">Forecast</a><a href="#hardware">Hardware</a><a href="#accuracy">Accuracy</a><a href="#models">Models</a><a href="#ablation">Ablation</a><a href="#learned">What it learned</a><a href="#data">Data</a><a href="#method">Method and limits</a></div></nav>
+<nav><div class="wrap"><b>MicroWeather</b><a href="#forecast">Forecast</a><a href="#replay">Replay</a><a href="#hardware">Hardware</a><a href="#accuracy">Accuracy</a><a href="#models">Models</a><a href="#ablation">Ablation</a><a href="#learned">What it learned</a><a href="#data">Data</a><a href="#method">Method and limits</a></div></nav>
 
 <section class="band" id="forecast"><div class="wrap hero">
   <div>
@@ -141,6 +156,58 @@ footer{color:var(--mute);font-size:14px}
     <div class="chart" id="hero"><svg id="heroSvg" height="420" role="img" aria-label="Actual temperature and forecasts over time"></svg><div class="tip" id="tip"></div></div>
     <div class="key" id="heroKey"></div>
     <p class="small mute" id="heroNote"></p>
+  </div>
+</div></section>
+
+<section class="band deep" id="replay"><div class="wrap">
+  <h2>Watch the forecast happen</h2>
+  <p class="lede">A replay of a real ice cycle, sped up. At every moment the model looks only at the last 28 seconds and draws its forecast ahead of “now”. The faded line is what actually happened next, revealed as time catches up.</p>
+  <div class="ctrl" role="group" aria-label="Replay run"><span>Run</span><span id="rpRun"></span></div>
+  <div class="rp">
+    <svg id="boxSvg" viewBox="0 0 420 336" role="img" aria-label="Cardboard box with the sensor inside, coloured by air temperature">
+      <defs>
+        <linearGradient id="card" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c8925f"/><stop offset="1" stop-color="#a8743f"/></linearGradient>
+        <linearGradient id="cardSide" x1="0" x2="1"><stop offset="0" stop-color="#8f5f31"/><stop offset="1" stop-color="#7a4f27"/></linearGradient>
+        <radialGradient id="glow" cx=".5" cy=".55" r=".6"><stop offset="0" stop-opacity=".95" id="g0" stop-color="#4fc1c6"/><stop offset="1" stop-opacity=".55" id="g1" stop-color="#4fc1c6"/></radialGradient>
+      </defs>
+      <ellipse cx="200" cy="300" rx="185" ry="16" fill="#050a1c"/>
+      <polygon points="330,95 380,65 380,255 330,290" fill="url(#cardSide)"/>
+      <rect x="40" y="95" width="290" height="195" fill="url(#card)"/>
+      <rect x="54" y="109" width="262" height="167" rx="4" fill="url(#glow)" id="air"/>
+      <polygon points="40,95 90,65 380,65 330,95" fill="#d9a774"/>
+      <polygon points="54,109 316,109 316,118 54,118" fill="#000" opacity=".12"/>
+      <g id="iceG" style="transition:opacity .6s">
+        <path d="M86 255 q-6 -34 26 -40 q40 -6 62 4 q22 14 10 38 q-4 10 -24 10 h-58 q-14 0 -16 -12z" fill="#dff3ff" opacity=".55" stroke="#ffffff" stroke-opacity=".8"/>
+        <rect x="102" y="228" width="22" height="20" rx="3" fill="#ffffff" opacity=".9" transform="rotate(-8 113 238)"/>
+        <rect x="128" y="224" width="22" height="22" rx="3" fill="#eaf8ff" transform="rotate(6 139 235)"/>
+        <rect x="152" y="234" width="20" height="18" rx="3" fill="#ffffff" opacity=".85"/>
+        <text x="136" y="282" text-anchor="middle" fill="#04121a">ice bag</text>
+      </g>
+      <g>
+        <rect x="222" y="168" width="64" height="40" rx="4" fill="#2a7ab8" stroke="#1a5a8c"/>
+        <rect x="248" y="174" width="32" height="28" rx="2" fill="#5fb7e8"/>
+        <rect x="226" y="180" width="14" height="16" rx="2" fill="#f4f4f4"/>
+        <text x="254" y="226" text-anchor="middle" fill="#04121a">Grove DHT11</text>
+      </g>
+      <path d="M84 24 C 200 14, 300 40, 300 110 S 262 150, 262 168" fill="none" stroke="#e8e8e8" stroke-width="3"/>
+      <rect x="6" y="6" width="78" height="38" rx="5" fill="#0f6b5a" stroke="#0b4f43"/>
+      <rect x="18" y="15" width="22" height="14" rx="2" fill="#1d1d1d"/>
+      <text x="6" y="58" fill="var(--mute)">Arduino Mega</text>
+      <text x="150" y="172" text-anchor="middle" id="boxT" style="font:800 40px 'Red Hat Display',sans-serif" fill="#04121a">24.4°</text>
+      <text x="200" y="326" text-anchor="middle" fill="var(--ink)" id="boxLbl" style="font:600 15px 'Red Hat Text',sans-serif">0 s</text>
+    </svg>
+    <div class="chart"><svg id="rpSvg" height="340" role="img" aria-label="Replay of temperature with forecasts ahead of now"></svg></div>
+  </div>
+  <div class="rpbar">
+    <button class="play" id="rpPlay" aria-pressed="false">Play</button>
+    <input type="range" id="scrub" min="0" max="100" step="2" value="0" aria-label="Replay time in seconds">
+    <span class="ctrl" style="margin:0" role="group" aria-label="Replay speed"><span>Speed</span><span id="rpSpd"></span></span>
+  </div>
+  <div class="reads">
+    <div><span>Now</span><b id="rNow">—</b><small id="rTime">—</small></div>
+    <div><span>Our forecast, 60 s ahead</span><b id="rF" style="color:var(--ridge)">—</b><small id="rFp">—</small></div>
+    <div><span>Forecast made 60 s ago</span><b id="rPast">—</b><small id="rPastS">—</small></div>
+    <div><span>Average miss so far</span><b id="rErr">—</b><small id="rErrS">60 s ahead</small></div>
   </div>
 </div></section>
 
@@ -412,9 +479,87 @@ for (const [k, uri] of Object.entries(D.images || {})) { const im = document.get
 $("foot").innerHTML = `Built ${esc(D.built.date)} from commit <code>${esc(D.built.commit)}</code> of the MicroWeather repository. Sensor: Seeed Studio Grove DHT11 on Arduino Mega 2560 digital pin 2. ` +
   `Training windows: ${D.directions.pilot_to_a2.train_windows} (pilot) and ${D.directions.a2_to_pilot.train_windows} (A2); final model ${D.weights.windows}. Rebuild with <code>python report_dht11.py</code> after recording new cycles.`;
 
+/* ---------- replay animation ---------- */
+const RP = {test: "ICE_CYCLE_A2_20261220_164253", t: 0, speed: 10, playing: false, last: 0, acc: 0};
+const TEMP = [[13, "#3b4fd8"], [17, "#4fc1c6"], [21, "#f7e463"], [25, "#e8452c"]];
+function tempColor(v) {
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  if (v <= TEMP[0][0]) return TEMP[0][1]; if (v >= TEMP[3][0]) return TEMP[3][1];
+  const k = TEMP.findIndex(([x]) => x > v), [x0, c0] = TEMP[k - 1], [x1, c1] = TEMP[k], f = (v - x0) / (x1 - x0);
+  const a = hex(c0), b = hex(c1); return "rgb(" + a.map((x, i) => Math.round(x + (b[i] - x) * f)).join(",") + ")";
+}
+function rpRender() {
+  const run = runById[RP.test], T = D.tests[RP.test], S = run.series, n = S.length, t = Math.min(RP.t, (n - 1) * 2);
+  const ia = Math.round(t / 2), now = S[ia], i = T.t.indexOf(ia * 2);
+  /* box */
+  const col = tempColor(now); $("g0").setAttribute("stop-color", col); $("g1").setAttribute("stop-color", col);
+  $("boxT").textContent = now.toFixed(1) + "°";
+  const iced = run.ice_in != null && t >= run.ice_in && (run.ice_out == null || t < run.ice_out);
+  $("iceG").style.opacity = iced ? 1 : 0;
+  $("boxLbl").textContent = `${ia * 2} s · ${iced ? "ice in the box" : "no ice"}`;
+  /* chart */
+  const svg = $("rpSvg"), w = svg.clientWidth, h = 340, m = {l: 46, r: 16, t: 14, b: 42};
+  const vals = S.concat(...["ridge", "persistence"].map(k => T[k][2]));
+  const lo = Math.floor(Math.min(...vals) - .3), hi = Math.ceil(Math.max(...vals) + .3), xmax = (n - 1) * 2;
+  const X = scale(0, xmax, m.l, w - m.r), Y = scale(lo, hi, h - m.b, m.t), xs = S.map((_, k) => k * 2);
+  let g = axes(svg, X, Y, ticks(0, xmax, w < 500 ? 4 : 7), ticks(lo, hi, 5), w, h, m, "Seconds", "°C");
+  g += `<path d="${path(xs, S, X, Y)}" fill="none" stroke="var(--ink)" stroke-opacity=".16" stroke-width="2"/>`;
+  g += `<path d="${path(xs.slice(0, ia + 1), S.slice(0, ia + 1), X, Y)}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
+  /* past 60 s forecasts, drawn where they were aimed, only once that moment has arrived */
+  const past = T.t.map((tt, k) => [tt + 60, T.ridge[2][k]]).filter(([x]) => x <= ia * 2);
+  if (past.length) g += `<path d="${path(past.map(p => p[0]), past.map(p => p[1]), X, Y)}" fill="none" stroke="var(--ridge)" stroke-opacity=".55" stroke-width="1.6"/>`;
+  g += `<line x1="${X(t)}" x2="${X(t)}" y1="${m.t}" y2="${h - m.b}" stroke="var(--mute)" stroke-dasharray="2 4"/>`;
+  if (i >= 0) {
+    const fx = [t, t + 10, t + 30, t + 60], fy = [now, ...H.map((_, j) => T.ridge[j][i])];
+    g += `<line x1="${X(t)}" y1="${Y(now)}" x2="${X(t + 60)}" y2="${Y(now)}" stroke="var(--pers)" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>`;
+    g += `<path d="${path(fx, fy, X, Y)}" fill="none" stroke="var(--ridge)" stroke-width="2.6"/>`;
+    g += fy.slice(1).map((y, j) => `<circle cx="${X(fx[j + 1])}" cy="${Y(y)}" r="5" fill="var(--ridge)" stroke="var(--bg)" stroke-width="2"/><text x="${X(fx[j + 1]) + 8}" y="${Y(y) + 16}" style="fill:var(--ridge);font-size:12px">+${H[j]}s</text>`).join("");
+  }
+  g += `<circle cx="${X(t)}" cy="${Y(now)}" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+  svg.innerHTML = g;
+  /* readouts */
+  $("rNow").textContent = now.toFixed(1) + " °C"; $("rTime").textContent = `${ia * 2} s of ${xmax} s`;
+  if (i >= 0) { $("rF").textContent = T.ridge[2][i].toFixed(1) + " °C"; $("rFp").textContent = `persistence says ${now.toFixed(1)} °C`; }
+  else { $("rF").textContent = "—"; $("rFp").textContent = i < 0 && ia * 2 < T.t[0] ? "needs 28 s of history" : "run ends within 60 s"; }
+  const k60 = T.t.indexOf(ia * 2 - 60);
+  if (k60 >= 0) { const f = T.ridge[2][k60], e = f - now; $("rPast").textContent = f.toFixed(1) + " °C"; $("rPastS").textContent = `actual ${now.toFixed(1)} °C · off by ${Math.abs(e).toFixed(2)}`; }
+  else { $("rPast").textContent = "—"; $("rPastS").textContent = "waiting for the first one"; }
+  const done = T.t.map((tt, k) => [tt, k]).filter(([tt]) => tt + 60 <= ia * 2);
+  if (done.length) { const err = done.reduce((s0, [tt, k]) => s0 + Math.abs(T.ridge[2][k] - S[tt / 2 + 30]), 0) / done.length;
+    const perr = done.reduce((s0, [tt]) => s0 + Math.abs(S[tt / 2] - S[tt / 2 + 30]), 0) / done.length;
+    $("rErr").textContent = err.toFixed(2) + " °C"; $("rErrS").textContent = `persistence ${perr.toFixed(2)} °C`; }
+  else { $("rErr").textContent = "—"; $("rErrS").textContent = "60 s ahead"; }
+  $("scrub").max = xmax; $("scrub").value = ia * 2;
+}
+function rpTick(ts) {
+  if (!RP.playing) return;
+  const dt = RP.last ? (ts - RP.last) / 1000 : 0; RP.last = ts;
+  const xmax = (runById[RP.test].series.length - 1) * 2;
+  RP.acc += dt * RP.speed;
+  if (RP.acc >= 2) { RP.t = Math.min(xmax, RP.t + Math.floor(RP.acc / 2) * 2); RP.acc %= 2; rpRender(); }
+  if (RP.t >= xmax) { rpSetPlay(false); return; }
+  requestAnimationFrame(rpTick);
+}
+function rpSetPlay(on) {
+  const xmax = (runById[RP.test].series.length - 1) * 2;
+  if (on && RP.t >= xmax) RP.t = 0;
+  RP.playing = on; RP.last = 0; $("rpPlay").textContent = on ? "Pause" : (RP.t >= xmax ? "Replay" : "Play");
+  $("rpPlay").setAttribute("aria-pressed", on); if (on) requestAnimationFrame(rpTick);
+}
+function rpControls() {
+  chips($("rpRun"), Object.keys(D.tests).map(id => [id, runById[id].name]), RP.test, v => { RP.test = v; RP.t = 0; rpControls(); rpRender(); rpSetPlay(true); });
+  chips($("rpSpd"), [["5", "5×"], ["10", "10×"], ["20", "20×"]], String(RP.speed), v => { RP.speed = +v; rpControls(); });
+}
+$("rpPlay").onclick = () => rpSetPlay(!RP.playing);
+$("scrub").oninput = e => { RP.t = +e.target.value; RP.acc = 0; rpRender(); };
+rpControls();
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+RP.t = reduced ? 150 : 0;
+
 drawHeroControls(); accuracy();
-const draw = () => { hero(); weights(); runsDraw(); };
+const draw = () => { hero(); weights(); runsDraw(); rpRender(); };
 const ro = new ResizeObserver(draw); ro.observe(document.body);
+if (!reduced) rpSetPlay(true);
 }
 </script>
 </body>
