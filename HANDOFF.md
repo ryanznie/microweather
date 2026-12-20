@@ -170,7 +170,10 @@ worse than persistence when used as the test set. Outputs are in
 
 [ablation_dht11.py](ablation_dht11.py) scores every variant on the same test
 windows (60 s history available) in both cycle directions; stochastic models
-use 5 seeds. Mean MAE (°C) over both directions and all horizons:
+use 5 seeds; neural models early-stop on a time-blocked validation slice; every
+variant gets a 95 % moving-block-bootstrap CI against the linear trend and
+persistence (`artifacts/ablation/comparisons.csv`). Mean MAE (°C) over both
+directions and all horizons:
 
 | Variant | MAE |
 | --- | ---: |
@@ -180,10 +183,17 @@ use 5 seeds. Mean MAE (°C) over both directions and all horizons:
 | Ridge + absolute temperature | 0.220 |
 | Ridge, 58 s history | 0.214 |
 | Ridge + ice-present flag | 0.287 |
-| MLP (16) / (64,64) / early-stop | 0.308 / 0.417 / 0.317 |
-| kNN / random forest / gradient boosting / LSTM (32) | 0.49 / 0.56 / 0.55 / 0.54 |
+| MLP (16) / (64,64) / (64,64) blocked early-stop | 0.317 / 0.425 / 0.506 |
+| kNN / random forest / gradient boosting / LSTM (32, blocked early-stop) | 0.49 / 0.56 / 0.55 / 0.56 |
 
-Independent review (December 20, 2026) conclusions:
+Verdicts against the linear trend (per direction pilot→A2 / A2→pilot):
+ridge tie / worse; ridge + absolute temp tie / tie; ridge 58 s history tie / tie;
+every non-linear model worse in at least one direction. Every ridge variant is
+significantly better than persistence in both directions.
+
+Independent review (December 20, 2026) conclusions (addressed: wrong default
+test run, final-model overwrite, leaky random early-stopping split, duplicate
+10 s slope feature, missing confidence intervals):
 
 - No train/test leakage; windows, offsets, slopes, scalers and baselines are correct.
 - Ridge is statistically tied with the linear trend, not better. Plain ridge is
