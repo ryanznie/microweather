@@ -59,6 +59,7 @@ the Arduino outside the box and separating the dry sensor from the ice.
 | Recorded data, mock mode, and model dashboard | [app.py](app.py), http://127.0.0.1:8501 |
 | Browser dashboard for live serial | [serial-dashboard/index.html](serial-dashboard/index.html), http://127.0.0.1:8502 |
 | Training and evaluation | [train.py](train.py), [evaluate.py](evaluate.py) |
+| DHT11 forecast results page (forecast vs actual, error by horizon, model comparison, ablation CIs) | [pages/1_Forecast_results.py](pages/1_Forecast_results.py), "Forecast results" in the Streamlit sidebar; model comparison and ablation charts need `ablation_dht11.py` to have been run |
 | Project plan and hardware notes | [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md), [hardware/README.md](hardware/README.md) |
 
 Both dashboard servers responded when the handoff was written. No collection
