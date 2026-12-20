@@ -69,7 +69,7 @@ def generate_mock_experiments(directory, experiments=12, duration_s=360, seed=42
                 interventions.append([experiment_id, time_ms, "remove", sources[0].source_id, "", "", ""])
             sampled = simulator.sample(sensors)
             for sensor in sensors:
-                observations.append([experiment_id, time_ms, sensor.sensor_id,
+                observations.append([experiment_id, time_ms, sensor.sensor_id, None,
                                      float(sampled[sensor.sensor_id] + rng.normal(0, 0.025)), True])
             if step < int(duration_s / environment.sampling_interval_s):
                 simulator.step(environment.sampling_interval_s)

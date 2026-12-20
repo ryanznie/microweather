@@ -114,7 +114,8 @@ def main(argv=None):
     figure.write_html(args.output_dir / "forecast.html", include_plotlyjs=True)
     print(metrics.to_string(index=False))
     print(f"\nSaved predictions.csv, metrics.csv, reconstruction.csv and forecast.html to {args.output_dir}")
-    print("MOCK results describe synthetic behavior only; measured data are required for a sim-to-real conclusion.")
+    if "mock" in predictions["data_origin"].values:
+        print("Mock results describe behavior under simulation. Physical accuracy requires measured held-out runs.")
 
 
 if __name__ == "__main__":

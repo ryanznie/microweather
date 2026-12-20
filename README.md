@@ -6,10 +6,9 @@ Everything runs with mock sensors while the physical chamber is being assembled.
 
 ## Start here
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the repository root.
 
 ```bash
-cd /Users/ryanznie/Desktop/work/microweather
 uv sync
 uv run streamlit run app.py
 ```
@@ -17,8 +16,8 @@ uv run streamlit run app.py
 Open the local URL printed by Streamlit. Choose **Mock chamber**, click **Add
 source**, and turn on automatic updates. **Advance 60 simulated seconds** speeds
 up the demonstration. Change the forecast horizon, select a model, or withhold a
-sensor from reconstruction. Mock observations and interventions are saved in
-`data/raw/` with explicit provenance.
+sensor from reconstruction. To replay a dashboard demo, use **Recorded / live
+CSV** and select `data/synthetic/dashboard/` as the collection folder.
 
 Train and evaluate the sensor forecast models:
 
@@ -37,38 +36,35 @@ Validation and test experiments remain separate in the reports. Mock results
 test the software pipeline; they do not establish physical accuracy or sim-to-real
 transfer.
 
-## What to do with the hardware
+## Run on the Arduino Mega
 
-1. Identify the temperature sensor model and its operating voltage. Wiring and
-   model-specific Arduino firmware are pending that information.
-2. Build the 40 × 30 × 20 cm chamber. Place sensors at a height of 10 cm, using
-   the coordinates in `config/sensors.yaml`.
-3. Co-locate the probes for 10 minutes and set additive corrections in the
-   sensor configuration: `corrected = raw + offset_c`.
-4. Follow the serial protocol in [hardware/README.md](hardware/README.md), then
-   start an ambient experiment:
+The physical setup uses a Grove DHT11 on D2, a Grove analog thermistor on A0,
+and a red analog temperature module on A1. The [hardware guide](hardware/README.md)
+covers uploading the sketch, configuring conversions, and recording the
+10-minute co-location run. Both analog channels retain raw ADC counts until
+their Celsius conversions are configured.
 
-```bash
-uv run python -m collection.serial_reader \
-  --port /dev/cu.usbmodemXXXX --experiment-id E01 --duration 600 \
-  --split calibration
+Build the 40 × 30 × 20 cm chamber and mount the three probes 10 cm above the
+floor. After co-location calibration, enter their measured coordinates in the
+generated sensor profile and start the first ambient run:
+
+```powershell
+$ambientC = Read-Host "Measured ambient temperature in Celsius"
+uv run python -m collection.serial_reader --port COM6 --experiment-id E01 --duration 600 --split calibration --ambient-temp-c $ambientC --sensors config/sensors.calibrated.yaml
 ```
 
-Select **Recorded / live CSV** in the dashboard to view the collector's output.
-Log physical source additions/removals at the time you perform them. Start each
-subsequent experiment with a new ID and its intended train/validation/test split.
-Use the E01–E10 schedule in [PROJECT_BRIEF.md](PROJECT_BRIEF.md).
-
-Do not use E09/E10 test measurements to choose model parameters. Aim for a
-measurable response of about 2°C within five minutes before investing in models.
-Use sealed warm/cold water bottles as described in the brief.
+Open **Recorded / live CSV** in the dashboard and select E01. For later runs,
+record interventions as you add or remove each sealed bottle. Record its initial
+temperature, placement, and water volume. Use the E01–E10 schedule in the
+[original project brief](PROJECT_BRIEF.md) with the current three-sensor
+layout. Reserve E09 and E10 for held-out evaluation.
 
 ## Collect or generate data without the dashboard
 
 ```bash
 # Fast, deterministic mock acquisition; add --realtime for wall-clock pacing.
 uv run python -m collection.mock_sensor \
-  --experiment-id MOCK01 --duration 300 --output data/raw
+  --experiment-id MOCK01 --duration 300 --output data/synthetic/acquisition
 
 # Generate fields for neural surrogate training, with trajectory-level splits.
 uv run python -m simulation.generate_data \
@@ -119,14 +115,16 @@ transfer; calibration explicitly refuses validation and test experiments.
 Three append-only tables share experiment-relative timestamps:
 
 ```text
-observations.csv: experiment_id,timestamp_ms,sensor_id,temperature_c,valid
-interventions.csv: experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,source_temp_c
+observations.csv: experiment_id,timestamp_ms,sensor_id,raw_value,temperature_c,valid
+interventions.csv: experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,initial_source_temp_c
 experiments.csv: experiment_id,start_time,ambient_temp_c,sampling_interval_s,water_volume_ml,configuration,split
 ```
 
 `configuration` is JSON containing `data_origin` (`mock` or `measured`), sensor
-positions/offsets, and any initial sources. `start_time` is UTC; row timestamps
-are elapsed integer milliseconds. Invalid/missing sensors remain invalid. A device
+positions, types, conversion profiles, offsets, and any initial sources.
+`start_time` is UTC. Row timestamps are elapsed integer milliseconds. The raw
+value for a physical analog sensor is an ADC count.
+Invalid or missing temperatures remain invalid. A device
 reset stops collection so two clock epochs cannot silently become one experiment.
 
 Arrays are indexed `[y, x]`, physical coordinates are centimeters from the lower

@@ -49,11 +49,12 @@ def _configuration(value):
 
 
 def _source(value, default_radius=3.0):
+    temperature = value.get("temperature_c", value.get("initial_source_temp_c", value.get("source_temp_c")))
     source = Source(
         source_id=str(value["source_id"]),
         x_cm=float(value["x_cm"]),
         y_cm=float(value["y_cm"]),
-        temperature_c=float(value.get("temperature_c", value.get("source_temp_c"))),
+        temperature_c=float(temperature),
         radius_cm=float(value.get("radius_cm", default_radius)),
         strength=float(value.get("strength", 1.0)),
         active=bool(value.get("active", True)),
@@ -119,7 +120,7 @@ def _prepare(observations, interventions, metadata, base_environment, fallback_s
             if event.event == "add":
                 source = _source({
                     "source_id": event.source_id, "x_cm": event.x_cm, "y_cm": event.y_cm,
-                    "source_temp_c": event.source_temp_c,
+                    "initial_source_temp_c": event.initial_source_temp_c,
                 }, radius)
                 events.append((timestamp, "add", source))
             elif event.event == "remove":
@@ -201,9 +202,11 @@ def calibrate_physics(
         raise ValueError("max_duration_s must be finite and positive")
     env = environment or load_environment()
     sensor_list = list(sensors if sensors is not None else load_sensors())
+    if "initial_source_temp_c" not in interventions:
+        interventions = interventions.rename(columns={"source_temp_c": "initial_source_temp_c"})
     for frame, columns in (
         (observations, {"experiment_id", "timestamp_ms", "sensor_id", "temperature_c", "valid"}),
-        (interventions, {"experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "source_temp_c"}),
+        (interventions, {"experiment_id", "timestamp_ms", "event", "source_id", "x_cm", "y_cm", "initial_source_temp_c"}),
         (experiments, {"experiment_id", "split", "configuration", "ambient_temp_c"}),
     ):
         if not columns.issubset(frame.columns):

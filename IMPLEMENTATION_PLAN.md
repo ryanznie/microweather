@@ -2,67 +2,60 @@
 
 ## First deliverable
 
-Run the complete pipeline without hardware: configurable heat simulation → noisy
-mock sensor readings → append-only CSV collection and intervention logging →
-causal forecasting → a live dashboard and experiment-level evaluation.
+Run the dashboard with three simulated sensors, add and remove a source, and
+show the estimated current and future fields. Train and evaluate the ridge
+forecaster against persistence and numerical physics on separate mock
+experiments. The demo can run while the chamber is being built.
+
+In parallel, use the Arduino Mega 2560 firmware and Python collector to build
+the physical workflow. S1 is the Grove DHT11 on D2, S2 is the Grove analog
+thermistor on A0, and S3 is the red analog thermistor on A1. Put the probes
+10 cm above the floor of a 40 × 30 × 20 cm chamber. The current YAML coordinates
+are provisional until the probes are mounted and measured.
+
+## Phases
+
+| Phase | Time | Work |
+| --- | --- | --- |
+| Environment | 30 min | Build the chamber, record geometry and source positions, set up the Python environment, and use the serial collector, CSV store, and intervention logger. |
+| Conversion and pilot | 30 min | Confirm each analog circuit, co-locate the sensors, fit relative offsets, and check the response to a warm source. Use the configured 32 × 32 heat grid to map chamber coordinates. |
+| Collection and modeling | 150 min | Record at two-second intervals across multiple runs covering baseline, warming, cooling, source removal, and simultaneous sources. Generate synthetic trajectories in parallel and use persistence, ridge, and the optional CNN in the dashboard. |
+| Sim-to-real | 90 min | Reconstruct from sparse samples and fit effective physics rates on measured training runs. Compare models at 10, 30, and 60 seconds. Explore a learned residual after the baseline is working. |
+| Evaluation | 90 min | Report MAE and RMSE on held-out physical runs. Withhold one of the three sensors for a separate spatial reconstruction check. Show sensor truth alongside forecasts. |
+| Presentation | 60 min | Demonstrate live proposals and physical interventions. Document the method, data provenance, model comparisons, and limitations. |
 
 ## Shared contracts
 
-- Coordinates use centimeters, origin at the bottom left; arrays use `[y, x]`.
-- Fields have shape `(environment.ny, environment.nx)` and temperatures in °C.
-- Sensor timestamps and intervention timestamps are integer milliseconds elapsed
-  since the experiment began. `start_time` is a UTC ISO-8601 string.
-- `observations.csv`: `experiment_id,timestamp_ms,sensor_id,temperature_c,valid`.
-- `interventions.csv`: `experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,source_temp_c`.
-- `experiments.csv`: `experiment_id,start_time,ambient_temp_c,sampling_interval_s,water_volume_ml,configuration,split`.
-- `configuration` is JSON, including `data_origin` (`mock` or `measured`), sensor
-  geometry, and initial source configuration. Simulation output is never labeled
-  a physical experiment. Split and provenance are retained in evaluation.
-- Arduino serial: one JSON object per line at 115200 baud, e.g.
-  `{"timestamp_ms":2000,"readings":{"S1":22.1,"S2":22.0,"S3":21.9,"S4":22.0}}`.
-  Missing/invalid readings are recorded as invalid; no invented measurements.
-- Shared configuration and dataclasses live in `core/`; `Source` uses
-  `source_id,x_cm,y_cm,temperature_c,radius_cm,strength,active`.
-- `HeatSimulator(env, initial_temperature=None)` exposes `.field`, `.time_s`,
-  `.sources`, `add_source(Source)`, `remove_source(source_id)`, `step(seconds)`,
-  `sample(sensors) -> dict[str,float]`, and `forecast(horizons_s)` without mutating
-  the current state. Sources are fixed-temperature relaxation regions.
-- `idw_reconstruct(readings, sensors, environment, exclude_ids=())` interpolates
-  input sensors; it produces an estimate, never measured field ground truth.
-- Forecast model contract: `fit(observations, interventions, experiments)` and
-  `predict(history, interventions, horizons_s)` return sensor predictions. Each
-  training sample and forecast stays within one experiment; history and events
-  after forecast time are excluded unless explicitly planned.
+- `observations.csv` stores `experiment_id,timestamp_ms,sensor_id,raw_value,temperature_c,valid`.
+  For physical sensors, raw units are described by the stored sensor configuration.
+  ADC counts remain available while thermistor conversion is pending.
+- `interventions.csv` stores `experiment_id,timestamp_ms,event,source_id,x_cm,y_cm,initial_source_temp_c`.
+  Log additions and removals on the same experiment clock as observations.
+- `experiments.csv` records the UTC start time, sampling interval, ambient
+  temperature, water volume, and split. Its configuration JSON stores provenance,
+  chamber dimensions, sensor coordinates and types, conversion profiles, offsets,
+  and initial sources when provided.
+- Coordinates use centimeters from the bottom-left in the top view. Fields use
+  `[y, x]`. The 2D simulator uses the common sensor height as the measurement plane.
+- The ridge forecaster uses 15 snapshots at two-second intervals, temperature
+  trends and rolling statistics, spatial geometry, ambient conditions, and known
+  source state. Models produce 10-, 30-, and 60-second forecasts.
+- Split by experiment. Fit preprocessing and calibration on training runs for
+  model evaluation. Reserve E09 and E10 for test runs after the pilot.
+- Forecasts use observations and interventions available by their issue time.
+  The CNN uses simulated fields for field targets. Physical evaluation uses
+  measured sensor temperatures as targets. Reconstructed fields are estimates.
 
-## Incremental milestones
+## Information needed for the physical run
 
-1. **Foundation:** configuration, stable finite differences, mock/serial readers,
-   validated CSV persistence, intervention logging, hardware protocol notes.
-2. **Working demo:** Streamlit dashboard with timed mock updates, replay of CSV
-   readings, sensor charts, field reconstruction and simulated field forecasts.
-3. **Forecasting:** persistence and ridge, causal feature extraction, reproducible
-   mock experiments, train/validation/test splits by experiment, 10/30/60 s errors.
-4. **Optional research:** synthetic field datasets, a CNN surrogate and train-only
-   physics calibration; clearly identify what is implemented versus validated.
-5. **Verification:** stability/conservation, serial validation, causal feature and
-   split checks, a real CLI smoke run, dashboard smoke test, setup documentation.
+- Exact revision or circuit details for the Grove analog and red analog modules,
+  including their thermistor coefficients, divider topology, and series resistor.
+- Installed positions for each probe and each planned bottle placement.
+- Measured ambient temperature, starting temperature and volume for each bottle,
+  plus a reference thermometer if absolute calibration is required.
 
-## Physical work that requires the user
-
-Identify the sensor model before wiring or firmware; co-locate sensors for relative
-offset calibration; collect the brief's E01–E10 experiments. Do not claim physical
-accuracy or sim-to-real transfer until held-out measured data have been evaluated.
-
-The 2D diffusion model omits convection and buoyancy. Sparse sensor readings cannot
-establish a real temperature field. Counterfactual forecasts remain simulation
-scenarios until tested against measured interventions.
-
-## Implemented software
-
-Milestones 1–3 are implemented and run with mock data. Milestone 4 includes
-trajectory-split field generation, optional CNN training/inference, and bounded
-train-only physics calibration. The dashboard supports all four model choices,
-held-out interpolation, recorded/live CSV data, intervention logs, and hypothetical
-physics scenarios. Sensor firmware awaits the sensor model. A learned physics
-residual, FNO, uncertainty estimation, and autonomous experiment selection remain
-future work. No measured sim-to-real result exists yet.
+The hardware procedure and collection commands are in [hardware/README.md](hardware/README.md).
+The current simulator approximates the chamber with 2D diffusion, fixed effective
+rates, and fixed-temperature sources. Convection, vertical gradients, and
+cooling or warming of the bottles may affect physical results. Sim-to-real
+performance requires held-out physical data.

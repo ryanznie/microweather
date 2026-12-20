@@ -22,7 +22,7 @@ ENV = Environment()
 
 def observations(experiment_id="train_1", offset=0.0):
     return pd.DataFrame([
-        [experiment_id, timestamp, sensor.sensor_id, 22 + offset + i * 0.2 + 0.002 * timestamp / 1000, True]
+        [experiment_id, timestamp, sensor.sensor_id, None, 22 + offset + i * 0.2 + 0.002 * timestamp / 1000, True]
         for timestamp in range(0, 140001, 2000) for i, sensor in enumerate(SENSORS)
     ], columns=OBSERVATION_COLUMNS)
 
@@ -51,7 +51,7 @@ def test_features_exclude_future_observations_and_interventions():
     changed.loc[changed.timestamp_ms > 28000, "temperature_c"] = 9999
     changed_events = events().copy()
     changed_events.loc[1, "event"] = "add"
-    changed_events.loc[1, ["x_cm", "y_cm", "source_temp_c"]] = [30, 20, 500]
+    changed_events.loc[1, ["x_cm", "y_cm", "initial_source_temp_c"]] = [30, 20, 500]
     actual = build_feature_vector(changed, changed_events, SENSORS, ENV, at_ms=28000)
     np.testing.assert_array_equal(expected, actual)
 

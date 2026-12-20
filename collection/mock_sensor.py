@@ -65,7 +65,11 @@ def generate_mock_experiment(
             next_event += 1
         if target_s > simulator.time_s:
             simulator.step(target_s - simulator.time_s)
-        readings = {sensor_id: float(value + rng.normal(0, 0.03)) for sensor_id, value in simulator.sample(sensors).items()}
+        simulated = simulator.sample(store.sensors)
+        readings = {
+            sensor.sensor_id: float(simulated[sensor.sensor_id] + rng.normal(0, 0.03) - sensor.offset_c)
+            for sensor in store.sensors
+        }
         store.append_observations(experiment_id, round(target_s * 1000), readings)
         if realtime and step + 1 < steps:
             target_wall += environment.sampling_interval_s

@@ -1,7 +1,32 @@
+# Provisional x/y positions for the demo. Replace them with measured positions before physical runs.
+# offset_c is additive and remains zero until co-location calibration.
 sensors:
-  - {sensor_id: S1, x_cm: 8, y_cm: 24, role: input}
-  - {sensor_id: S2, x_cm: 8, y_cm: 6, role: input}
-  - {sensor_id: S3, x_cm: 32, y_cm: 24, role: input}
-  - {sensor_id: S4, x_cm: 32, y_cm: 6, role: input}
-  - {sensor_id: S5, x_cm: 20, y_cm: 15, role: validation, enabled: false}
-  - {sensor_id: S6, x_cm: 0, y_cm: 0, role: ambient, enabled: false}
+  - sensor_id: S1
+    x_cm: 8
+    y_cm: 24
+    z_cm: 10
+    role: input
+    sensor_type: dht11
+    model: Grove Temp&Humi Sensor v1.2 (GD) 101020739
+    pin: D2
+    offset_c: 0.0
+  - sensor_id: S2
+    x_cm: 8
+    y_cm: 6
+    z_cm: 10
+    role: input
+    sensor_type: analog_ntc
+    model: Grove Temperature Sensor v1.3 (GD) 101020732
+    pin: A0
+    offset_c: 0.0
+    thermistor: null  # Confirm the board revision and divider before filling in coefficients.
+  - sensor_id: S3
+    x_cm: 32
+    y_cm: 24
+    z_cm: 10
+    role: input
+    sensor_type: analog_ntc
+    model: Red analog temperature module
+    pin: A1
+    offset_c: 0.0
+    thermistor: null  # Confirm the module and divider before filling in coefficients.

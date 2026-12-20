@@ -35,7 +35,8 @@ def active_sources(interventions, timestamp_ms, initial_sources=()):
         if event["event"] == "remove":
             active.pop(str(event["source_id"]), None)
         elif event["event"] == "add":
-            values = [event.get(key) for key in ("x_cm", "y_cm", "source_temp_c")]
+            temperature = event.get("initial_source_temp_c", event.get("source_temp_c"))
+            values = (event.get("x_cm"), event.get("y_cm"), temperature)
             if all(value is not None and np.isfinite(float(value)) for value in values):
                 source = Source(str(event["source_id"]), *map(float, values))
                 active[source.source_id] = source
