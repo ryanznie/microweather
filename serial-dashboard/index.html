@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MicroWeather Live Serial</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui; background: #101820; color: #edf4f7 }
+  main { max-width: 960px; margin: 4rem auto; padding: 0 1.25rem }
+  h1 { margin-bottom: .5rem }
+  header p, label, .metric span, #status { color: #b5c7d2 }
+  .controls { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin: 1.5rem 0 }
+  button, select { font: inherit; padding: .55rem .8rem; border-radius: .45rem; border: 1px solid #53707f }
+  button { background: #a8e2cc; color: #102520; cursor: pointer }
+  button:disabled { opacity: .45; cursor: default }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: .8rem }
+  .metric, pre { background: #172630; border: 1px solid #324957; border-radius: .65rem; padding: 1rem }
+  output { display: block; font-size: 2rem; font-variant-numeric: tabular-nums; margin-top: .4rem }
+  pre { min-height: 8rem; max-height: 20rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+</style>
+<main>
+  <header><h1>MicroWeather Live Serial</h1><p>Read directly from the Arduino over USB.</p></header>
+  <div class="controls">
+    <label for="baud">Baud rate</label>
+    <select id="baud"><option>115200</option><option>9600</option></select>
+    <button id="connect">Connect Arduino</button>
+    <button id="disconnect" disabled>Disconnect</button>
+    <span id="status" role="status">Disconnected</span>
+  </div>
+  <div class="metrics">
+    <div class="metric"><span>D2 · DHT11 temperature</span><output id="d2">—</output></div>
+    <div class="metric"><span>D3 · Three-pin DHT11</span><output id="d3">—</output></div>
+    <div class="metric"><span>A0 · Grove raw counts</span><output id="a0">—</output></div>
+    <div class="metric"><span>A1 · Keyes raw counts</span><output id="a1">—</output></div>
+  </div>
+  <p id="last">Waiting for a sensor frame.</p>
+  <h2>Serial output</h2>
+  <pre id="log" aria-label="Latest serial lines"></pre>
+</main>
+<script>
+  const element = id => document.getElementById(id);
+  const lines = [];
+  let port, reader, idleTimer, stopping = false;
+
+  function showFrame(values) {
+    for (const [id, value, unit] of values) {
+      element(id).value = Number.isFinite(value) ? value + unit : "—";
+    }
+    element("last").textContent = "Last reading " + new Date().toLocaleTimeString();
+  }
+
+  function receive(line) {
+    line = line.trim();
+    if (!line) return;
+    lines.push(line);
+    if (lines.length > 80) lines.shift();
+    element("log").textContent = lines.join("\n");
+    element("log").scrollTop = element("log").scrollHeight;
+    try {
+      const frame = JSON.parse(line);
+      if (frame?.raw_readings) {
+        showFrame([["d2", frame.readings?.S1, " °C"], ["a0", frame.raw_readings.S2, ""],
+                   ["a1", frame.raw_readings.S3, ""], ["d3", frame.readings?.S4, " °C"]]);
+        return;
+      }
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    const adc = line.match(/^(\d{1,4}),\s*(\d{1,4})$/);
+    if (adc && Number(adc[1]) <= 1023 && Number(adc[2]) <= 1023) {
+      showFrame([["d2", null, ""], ["a0", Number(adc[1]), ""], ["a1", Number(adc[2]), ""], ["d3", null, ""]]);
+      return;
+    }
+    const temperature = line.match(/^Temperature:\s*(-?\d+(?:\.\d+)?)\s*C\b/i);
+    if (temperature) showFrame([["d2", Number(temperature[1]), " °C"], ["a0", null, ""], ["a1", null, ""], ["d3", null, ""]]);
+  }
+
+  function clearReadings() {
+    for (const id of ["d2", "d3", "a0", "a1"]) element(id).value = "—";
+    element("last").textContent = "Waiting for a sensor frame.";
+  }
+
+  element("connect").onclick = async () => {
+    element("connect").disabled = true;
+    element("baud").disabled = true;
+    stopping = false;
+    let message = "Disconnected";
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: Number(element("baud").value) });
+      clearReadings();
+      element("disconnect").disabled = false;
+      element("status").textContent = "Connected · listening";
+      idleTimer = setTimeout(() => {
+        element("status").textContent = "Connected · no serial bytes after 6 seconds";
+      }, 6000);
+      reader = port.readable.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      while (!stopping) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        clearTimeout(idleTimer);
+        element("status").textContent = "Connected · receiving serial data";
+        pending += decoder.decode(value, { stream: true });
+        const complete = pending.split("\n");
+        pending = complete.pop();
+        for (const line of complete) receive(line);
+        if (pending.length > 4096) pending = "";
+      }
+    } catch (error) {
+      if (!stopping) {
+        message = error.name === "NotFoundError" ? "No port selected" : error.message;
+      }
+    } finally {
+      clearTimeout(idleTimer);
+      reader?.releaseLock();
+      reader = undefined;
+      if (port?.readable || port?.writable) {
+        try { await port.close(); } catch (error) { message = error.message; }
+      }
+      port = undefined;
+      element("connect").disabled = false;
+      element("disconnect").disabled = true;
+      element("baud").disabled = false;
+      element("status").textContent = message;
+    }
+  };
+
+  element("disconnect").onclick = async () => {
+    stopping = true;
+    try { await reader?.cancel(); } catch { /* A disconnected device may already be closed. */ }
+  };
+
+  if (!("serial" in navigator)) {
+    element("connect").disabled = true;
+    element("status").textContent = "Open this page in Chrome or Edge to use Web Serial.";
+  }
+</script>
+</html>

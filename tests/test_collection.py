@@ -294,3 +294,75 @@ def test_fake_serial_default_mega_raw_packet_preserves_three_sensor_identities(t
     ]
     assert config["sensors"][0]["conversion"]["confirmed"] is True
     assert config["pending_conversion_sensor_ids"] == ["S2", "S3"]
+
+
+FOUR_CHANNEL_FRAME = (b'{"timestamp_ms":2000,"readings":{"S1":24.6,"S4":null},'
+                      b'"raw_readings":{"S1":24.6,"S2":1023,"S3":1021,"S4":null}}\n')
+
+
+def test_parser_folds_four_channel_firmware_raw_readings():
+    """hardware/sensors/sensors.ino sends plain readings plus raw_readings."""
+    timestamp, readings = parse_serial_line(FOUR_CHANNEL_FRAME)
+    assert timestamp == 2000
+    assert readings == {
+        "S1": {"raw_value": 24.6, "valid": True},
+        "S2": {"raw_value": 1023, "valid": True},
+        "S3": {"raw_value": 1021, "valid": True},
+        "S4": {"raw_value": None, "valid": False},
+    }
+    with pytest.raises(ValueError, match="raw_readings"):
+        parse_serial_line(b'{"timestamp_ms":1,"readings":{},"raw_readings":[1]}\n')
+
+
+class _OneFramePort:
+    def __init__(self, frame, clock):
+        self.frames, self.clock = iter([frame]), clock
+        self.port, self.dtr, self.rts, self.is_open, self.events = None, True, True, False, []
+
+    def open(self):
+        self.events.append(("open", self.port, self.dtr, self.rts))
+        self.is_open = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.is_open = False
+
+    def read_until(self, expected, size):
+        self.clock[0] += 0.1
+        return next(self.frames, b"")
+
+
+def test_four_channel_frame_collects_dht11_celsius_and_raw_adc(tmp_path, monkeypatch):
+    import collection.serial_reader as reader
+
+    clock = [0.0]
+    port = _OneFramePort(FOUR_CHANNEL_FRAME, clock)
+    monkeypatch.setattr(reader.serial, "Serial", lambda **_: port)
+    monkeypatch.setattr(reader.time, "monotonic", lambda: clock[0])
+    result = collect_serial("FAKE", tmp_path, "FOUR_CH", duration_s=0.3)
+    assert result["frames"] == 1
+    saved = {record["sensor_id"]: record for record in rows(tmp_path, "observations.csv")}
+    assert set(saved) == {"S1", "S2", "S3"}
+    assert saved["S1"]["valid"] == "True" and float(saved["S1"]["temperature_c"]) == 24.6
+    assert float(saved["S2"]["raw_value"]) == 1023 and saved["S2"]["valid"] == "False"
+    assert float(saved["S3"]["raw_value"]) == 1021
+
+
+def test_no_reset_opens_port_with_dtr_and_rts_low(tmp_path, monkeypatch):
+    import collection.serial_reader as reader
+
+    clock = [0.0]
+    port = _OneFramePort(FOUR_CHANNEL_FRAME, clock)
+    opened_with = {}
+
+    def fake_serial(**parameters):
+        opened_with.update(parameters)
+        return port
+
+    monkeypatch.setattr(reader.serial, "Serial", fake_serial)
+    monkeypatch.setattr(reader.time, "monotonic", lambda: clock[0])
+    collect_serial("FAKE", tmp_path, "NO_RESET", duration_s=0.3, reset_on_open=False)
+    assert opened_with["port"] is None  # not opened on construction
+    assert port.events == [("open", "FAKE", False, False)]

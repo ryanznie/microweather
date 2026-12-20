@@ -20,6 +20,10 @@ def parse_serial_line(line):
 
     Temperature validity is evaluated by ExperimentStore so failed probes still
     produce explicit invalid rows rather than disappearing from the dataset.
+
+    Also accepts the four-channel firmware in hardware/sensors/sensors.ino, which
+    sends plain values in ``readings`` and ADC counts in ``raw_readings``; those
+    are folded into ``{"raw_value": ..., "valid": ...}`` objects per sensor.
     """
     try:
         if isinstance(line, bytes):
@@ -29,11 +33,20 @@ def parse_serial_line(line):
         raise ValueError("Expected one UTF-8 JSON object per line") from exc
     if not isinstance(packet, dict) or "timestamp_ms" not in packet or not isinstance(packet.get("readings"), dict):
         raise ValueError("Frame needs timestamp_ms and a readings object")
-    return _timestamp(packet["timestamp_ms"]), packet["readings"]
+    readings = dict(packet["readings"])
+    raw_readings = packet.get("raw_readings")
+    if raw_readings is not None:
+        if not isinstance(raw_readings, dict):
+            raise ValueError("raw_readings must be an object")
+        for sensor_id, raw_value in raw_readings.items():
+            if isinstance(readings.get(sensor_id), dict):
+                continue
+            readings[sensor_id] = {"raw_value": raw_value, "valid": raw_value is not None}
+    return _timestamp(packet["timestamp_ms"]), readings
 
 
 def collect_serial(port, output, experiment_id, *, baud=None, duration_s=None, split="train",
-                   environment=None, sensors=None, hardware=None, colocated=False):
+                   environment=None, sensors=None, hardware=None, colocated=False, reset_on_open=True):
     if duration_s is not None and (not math.isfinite(duration_s) or duration_s <= 0):
         raise ValueError("duration_s must be positive and finite")
     hardware = hardware if hardware is not None else load_hardware_config()
@@ -61,7 +74,14 @@ def collect_serial(port, output, experiment_id, *, baud=None, duration_s=None, s
     pending = b""
     discarding = False
     frames = 0
-    with serial.Serial(port=port, baudrate=baud, timeout=1.0) as connection:
+    # reset_on_open=False keeps DTR/RTS low so opening the port does not reboot the Mega.
+    connection = serial.Serial(port=port if reset_on_open else None, baudrate=baud, timeout=1.0)
+    if not reset_on_open:
+        connection.dtr = False
+        connection.rts = False
+        connection.port = port
+        connection.open()
+    with connection:
         while duration_s is None or time.monotonic() - started < duration_s:
             chunk = connection.read_until(b"\n", size=4096)
             if not chunk:
@@ -108,6 +128,7 @@ def main():
     parser.add_argument("--hardware-config", help="Mega hardware/serial configuration YAML")
     parser.add_argument("--colocated", action="store_true", help="Declare probes co-located for relative calibration; requires --split calibration")
     parser.add_argument("--split", choices=["train", "validation", "test", "calibration"], default="train")
+    parser.add_argument("--no-reset", action="store_true", help="Open the port without asserting DTR or RTS (no board reboot)")
     args = parser.parse_args()
     hardware = load_hardware_config(args.hardware_config)
     sensors = load_sensors(args.sensors_config)
@@ -116,7 +137,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
         result = collect_serial(args.port, output, args.experiment_id, baud=baud, duration_s=args.duration,
-                                split=args.split, sensors=sensors, hardware=hardware, colocated=args.colocated)
+                                split=args.split, sensors=sensors, hardware=hardware, colocated=args.colocated,
+                                reset_on_open=not args.no_reset)
     except KeyboardInterrupt:
         print("Collection stopped; completed CSV rows are saved.")
     else:

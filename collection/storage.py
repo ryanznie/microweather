@@ -11,10 +11,14 @@ import csv
 import json
 import math
 from numbers import Real
+import os
 from pathlib import Path
 from typing import Mapping
 
-import fcntl
+if os.name == "nt":  # Windows has no fcntl; lock one byte of the lock file instead
+    import msvcrt
+else:
+    import fcntl
 
 from core.config import Sensor, load_environment, load_hardware_config, load_sensors
 from core.contracts import EXPERIMENT_COLUMNS, INTERVENTION_COLUMNS, OBSERVATION_COLUMNS, SCHEMA_VERSION
@@ -78,12 +82,20 @@ class ExperimentStore:
 
     @contextmanager
     def _locked(self):
-        with (self.root / ".collection.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with (self.root / ".collection.lock").open("a+b") as lock:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(lock, fcntl.LOCK_EX)
             try:
                 yield
             finally:
-                fcntl.flock(lock, fcntl.LOCK_UN)
+                if os.name == "nt":
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
 
     def _read(self, name):
         with (self.root / name).open(newline="") as handle:
