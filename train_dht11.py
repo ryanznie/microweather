@@ -1,15 +1,16 @@
 """Single-sensor forecast for the Seeed Studio Grove DHT11 on Arduino digital pin 2 (S1).
 
-Temperature-history-only ridge regression: the features are the last 30 seconds of
-S1 readings relative to the current reading. Ice timing is not used, because the
-add/remove times of some runs are unconfirmed. For each horizon (10, 30, 60 s) the
-model predicts the change from the current reading.
+Ridge regression on the last 30 seconds of S1 readings relative to the current
+reading, plus 10 s and 30 s slopes. With --ice-feature it also gets an
+"ice present now" flag read from each run's *.note.json. For each horizon
+(10, 30, 60 s) the model predicts the change from the current reading.
 
 Splits are whole cycles, so no ice cycle appears in both train and test. Default:
 train on the pilot cooling + its recovery (one cycle), test on the later cycle.
 
     .venv/Scripts/python.exe train_dht11.py
     .venv/Scripts/python.exe train_dht11.py --train BOX_ICE_CYCLE_20261220_160411 --test BOX_ICE_PILOT_20261220_152801 BOX_RECOVERY_20261220_153434
+    .venv/Scripts/python.exe train_dht11.py --ice-feature --final --train <all good runs>
 """
 
 import argparse
@@ -46,15 +47,42 @@ def load_series(observations, experiment_id):
     return series
 
 
-def features(window):
+def ice_interval(data_dir, experiment_id):
+    """Return (add_ms, remove_ms) from the run's note; None means never/unknown bound.
+
+    Raises if the note does not say when ice was present.
+    """
+    path = data_dir / f"{experiment_id}.note.json"
+    note = json.loads(path.read_text()) if path.exists() else {}
+    if note.get("exclude_from_training"):
+        raise SystemExit(f"{experiment_id} is marked exclude_from_training")
+    if "ice_add_ms" in note:
+        return float(note["ice_add_ms"]), float(note.get("ice_remove_confirmed_ms_exact",
+                                                         note.get("ice_remove_estimated_ms", np.inf)))
+    if note.get("reported_event") == "ice added":
+        return float(note["approximate_timestamp_ms"]), np.inf
+    if note.get("reported_event") == "ice removed":
+        return np.inf, np.inf  # removed before recording: never present
+    raise SystemExit(f"No usable ice timing for {experiment_id}; cannot use --ice-feature")
+
+
+def ice_flags(length, interval):
+    if interval is None:
+        return None
+    t_ms = np.arange(length) * INTERVAL_S * 1000
+    return ((t_ms >= interval[0]) & (t_ms < interval[1])).astype(float)
+
+
+def features(window, ice_now=None):
     current = window[-1]
     relative = window - current
     slope_10 = (window[-1] - window[-6]) / 10.0
     slope_30 = (window[-1] - window[0]) / ((len(window) - 1) * INTERVAL_S)
-    return np.concatenate([relative[:-1], [slope_10, slope_30]])
+    extra = [] if ice_now is None else [ice_now]
+    return np.concatenate([relative[:-1], [slope_10, slope_30], extra])
 
 
-def windows(series):
+def windows(series, ice=None):
     """Yield (features, current, targets) for every complete window."""
     offsets = [int(h / INTERVAL_S) for h in HORIZONS_S]
     out = []
@@ -63,12 +91,16 @@ def windows(series):
         targets = np.array([series[i + k] for k in offsets])
         if np.isnan(window).any() or np.isnan(targets).any():
             continue
-        out.append((features(window), window[-1], targets, window))
+        out.append((features(window, None if ice is None else ice[i]), window[-1], targets, window))
     return out
 
 
-def stack(observations, ids):
-    rows = [w for eid in ids for w in windows(load_series(observations, eid))]
+def stack(observations, ids, data_dir=None, use_ice=False):
+    rows = []
+    for eid in ids:
+        series = load_series(observations, eid)
+        ice = ice_flags(len(series), ice_interval(data_dir, eid)) if use_ice else None
+        rows += windows(series, ice)
     if not rows:
         raise SystemExit(f"No complete windows in {ids}")
     X = np.array([r[0] for r in rows])
@@ -95,16 +127,35 @@ def main(argv=None):
     parser.add_argument("--test", nargs="+", default=DEFAULT_TEST)
     parser.add_argument("--alpha", type=float, default=1.0)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "artifacts/dht11")
+    parser.add_argument("--ice-feature", action="store_true",
+                        help="Add an ice-present flag from each run's *.note.json")
+    parser.add_argument("--final", action="store_true",
+                        help="Fit on --train only and save; no test evaluation")
     args = parser.parse_args(argv)
-    if set(args.train) & set(args.test):
+    if not args.final and set(args.train) & set(args.test):
         parser.error("An experiment cannot be in both train and test")
 
     observations = pd.read_csv(args.data_dir / "observations.csv")
-    X, cur, Y, _ = stack(observations, args.train)
-    Xt, cur_t, Yt, hist_t = stack(observations, args.test)
+    X, cur, Y, _ = stack(observations, args.train, args.data_dir, args.ice_feature)
 
     model = make_pipeline(StandardScaler(), Ridge(alpha=args.alpha))
     model.fit(X, Y - cur[:, None])
+    feature_desc = ("last 30 s of S1 relative to current reading + 10 s and 30 s slopes"
+                    + ("; ice-present flag from run notes" if args.ice_feature else "; no ice timing"))
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with (args.output_dir / "ridge_dht11.pkl").open("wb") as handle:
+        pickle.dump({"pipeline": model, "sensor": SENSOR, "horizons_s": HORIZONS_S,
+                     "history": HISTORY, "interval_s": INTERVAL_S,
+                     "ice_feature": args.ice_feature}, handle)
+    if args.final:
+        audit = {"sensor": "S1 Seeed Studio Grove DHT11, Arduino Mega 2560 digital pin 2",
+                 "features": feature_desc, "train": args.train, "train_windows": int(len(X)),
+                 "alpha": args.alpha, "note": "Final fit on all listed runs; evaluate with held-out runs separately."}
+        (args.output_dir / "training.json").write_text(json.dumps(audit, indent=2) + "\n")
+        print(json.dumps(audit, indent=2))
+        return
+
+    Xt, cur_t, Yt, hist_t = stack(observations, args.test, args.data_dir, args.ice_feature)
     ridge_pred = model.predict(Xt) + cur_t[:, None]
 
     persistence = np.repeat(cur_t[:, None], len(HORIZONS_S), axis=1)
@@ -118,13 +169,9 @@ def main(argv=None):
     pivot = table.pivot(index="horizon_s", columns="model", values="mae_c")
     pivot["ridge_vs_persistence_%"] = 100 * (1 - pivot["ridge_dht11"] / pivot["persistence"])
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    with (args.output_dir / "ridge_dht11.pkl").open("wb") as handle:
-        pickle.dump({"pipeline": model, "sensor": SENSOR, "horizons_s": HORIZONS_S,
-                     "history": HISTORY, "interval_s": INTERVAL_S}, handle)
     table.to_csv(args.output_dir / "metrics.csv", index=False)
     audit = {"sensor": "S1 Seeed Studio Grove DHT11, Arduino Mega 2560 digital pin 2",
-             "features": "last 30 s of S1 relative to current reading + 10 s and 30 s slopes; no ice timing",
+             "features": feature_desc,
              "train": args.train, "test": args.test,
              "train_windows": int(len(X)), "test_windows": int(len(Xt)), "alpha": args.alpha,
              "note": "Pilot result on very little real data; one cycle per side."}
