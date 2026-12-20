@@ -214,6 +214,32 @@ test run, final-model overwrite, leaky random early-stopping split, duplicate
 Defensible claim: a single-DHT11 forecast beats persistence by about 3× at 10–60 s;
 no learned model yet beats a linear-trend extrapolation.
 
+## Physics-informed models (pinn_dht11.py)
+
+Newton's law of cooling, dT/dt = -k (T - T_env), is the physics one sensor can
+enforce. Same windows and cycle-level splits as train_dht11.py; neural models
+averaged over 5 seeds. Mean MAE (°C) over both directions and horizons:
+
+| Model | MAE | Note |
+| --- | ---: | --- |
+| Persistence | 0.765 | |
+| Linear trend | 0.216 | |
+| Ridge | 0.232 | |
+| **Physics only** (one fitted k; T_env = T + slope/k; exponential forecast) | **0.201** | Beats the trend pilot→A2 (-0.029 °C, 95 % CI -0.046 to -0.015; at 60 s -0.077, CI -0.116 to -0.038); tie A2→pilot |
+| PINN, lambda 0.1 (network curve + ODE residual loss) | 0.468 | Slightly better than the same network without physics (0.482) |
+| PINN, lambda 1 | 0.525 | |
+| Physics-structured network (net → T_env, exact solution) | 0.559 | |
+
+Neural variants overfit the ~200 training windows like the other networks.
+Whole-cycle fits: time constant 405 s (pilot) and 359 s (A2), about 6–7 min;
+effective ice-side temperature 9.4 °C and 6.3 °C (the ice is bagged and the air
+mixes, so not 0 °C). The A2 room value (27.1 °C) is poorly constrained because
+the run ends mid-recovery. Outputs in `artifacts/pinn/`.
+
+A spatial PINN (2-D heat equation) needs at least three or four working,
+calibrated sensors at measured positions plus the ice position; see the next
+work list.
+
 ## Next work
 
 Updated priority after the A2 result: record one or two more cycles with the
